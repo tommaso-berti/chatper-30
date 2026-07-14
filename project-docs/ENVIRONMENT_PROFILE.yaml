@@ -1,0 +1,15 @@
+profile: personal-owner-only
+auth:
+  mode: auth0-single-tenant
+  production_application: production
+  local_smoke_application: local-smoke
+  access_policy: owner_only
+viewer_access:
+  mode: pin-session
+data:
+  local_database: chapter30_local
+  test_database_pattern: chapter30_test_<run_id>
+  production_database: chapter30_prod
+tests:
+  mode: essential-unit-and-api
+  real_auth0: manual-smoke-only

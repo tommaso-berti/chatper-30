@@ -1,0 +1,16 @@
+[Unit]
+Description=Capitolo 30 Backend
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/webapps/capitolo30.tommasoberti.com/backend/current
+EnvironmentFile=/srv/webapps/capitolo30.tommasoberti.com/backend/shared/.env
+ExecStart=/usr/bin/node /srv/webapps/capitolo30.tommasoberti.com/backend/current/apps/api/dist/server.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

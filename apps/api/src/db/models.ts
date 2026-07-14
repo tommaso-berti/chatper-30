@@ -1,0 +1,36 @@
+import type { ContentBlock, SceneLayout } from '@capitolo30/shared';
+
+export type DbStory = {
+  _id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  status: 'draft' | 'published';
+  defaultSceneDurationMs: number;
+  pinHash: string;
+  createdAt: Date;
+  updatedAt: Date;
+  publishedAt: Date | null;
+};
+export type DbChapter = { _id: string; storyId: string; title: string; subtitle: string; order: number; createdAt: Date; updatedAt: Date };
+export type DbScene = { _id: string; chapterId: string; order: number; layout: SceneLayout; blocks: ContentBlock[]; durationMs: number; isHidden: boolean; createdAt: Date; updatedAt: Date };
+export type DbMedia = {
+  _id: string;
+  storyId: string;
+  originalFilename: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  originalPath: string;
+  variants: Record<'thumbnail' | 'medium' | 'large', string>;
+  createdAt: Date;
+};
+export type DbPublication = {
+  _id: string;
+  storyId: string;
+  version: number;
+  playback: unknown;
+  mediaIds: string[];
+  createdAt: Date;
+};
+export type DbUser = { _id: string; auth0UserId?: string; email: string; name: string; role: 'owner'; createdAt: Date; updatedAt: Date };

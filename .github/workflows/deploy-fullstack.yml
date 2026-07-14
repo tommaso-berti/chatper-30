@@ -1,0 +1,144 @@
+name: Deploy Capitolo 30 (manual production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Branch or ref to deploy
+        required: true
+        default: main
+        type: string
+      bump_level:
+        description: Version bump level
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor, major]
+      confirm_production:
+        description: Set true to deploy to production
+        required: true
+        default: false
+        type: boolean
+      run_seed:
+        description: Create the initial story if it does not exist
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-capitolo30-${{ inputs.target_ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+      version: ${{ steps.version.outputs.version }}
+      release_dir: ${{ steps.version.outputs.release_dir }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: ${{ inputs.target_ref }} }
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          latest="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1 || true)"
+          base="${latest#v}"; [ -n "$latest" ] || base="0.1.0"
+          IFS='.' read -r major minor patch <<< "$base"
+          case '${{ inputs.bump_level }}' in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          version="$major.$minor.$patch"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release_dir=v$version" >> "$GITHUB_OUTPUT"
+      - id: gate
+        shell: bash
+        run: |
+          if [ '${{ inputs.confirm_production }}' != 'true' ] || git log -1 --format=%B | grep -qiE '#skip-deploy|\[skip-deploy\]'; then echo 'proceed=false' >> "$GITHUB_OUTPUT"; else echo 'proceed=true' >> "$GITHUB_OUTPUT"; fi
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: preflight
+    if: needs.preflight.outputs.proceed == 'true'
+    environment: production
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_DIR: ${{ needs.preflight.outputs.release_dir }}
+      VPS_SITE_DOMAIN: ${{ vars.VPS_SITE_DOMAIN }}
+      VPS_API_SERVICE_NAME: ${{ vars.VPS_API_SERVICE_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: ${{ inputs.target_ref }} }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm typecheck && corepack pnpm build
+      - name: Package backend runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _backend_release/apps/api _backend_release/packages/shared
+          cp package.json pnpm-lock.yaml pnpm-workspace.yaml _backend_release/
+          cp apps/api/package.json _backend_release/apps/api/
+          cp -R apps/api/dist _backend_release/apps/api/
+          cp packages/shared/package.json _backend_release/packages/shared/
+          cp -R packages/shared/dist _backend_release/packages/shared/
+          tar -czf backend-release.tgz -C _backend_release .
+      - name: Prepare SSH
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n '${{ secrets.VPS_HOST }}' && test -n '${{ secrets.VPS_USER }}' && test -n '${{ secrets.VPS_SSH_KEY_CHAPTER30 }}'
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh
+          printf '%s' '${{ secrets.VPS_SSH_KEY_CHAPTER30 }}' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H '${{ secrets.VPS_HOST }}' >> ~/.ssh/known_hosts 2>/dev/null || true
+      - name: Upload releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$VPS_SITE_DOMAIN" && test -n "$VPS_API_SERVICE_NAME"
+          remote='${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}'
+          base="/srv/webapps/$VPS_SITE_DOMAIN"
+          ssh -i ~/.ssh/deploy_key "$remote" "mkdir -p '$base/frontend/releases/$RELEASE_DIR' '$base/backend/releases/$RELEASE_DIR'"
+          rsync -az --delete -e 'ssh -i ~/.ssh/deploy_key' apps/web/dist/ "$remote:$base/frontend/releases/$RELEASE_DIR/"
+          rsync -az -e 'ssh -i ~/.ssh/deploy_key' backend-release.tgz "$remote:$base/backend/releases/$RELEASE_DIR/backend-release.tgz"
+          ssh -i ~/.ssh/deploy_key "$remote" "cd '$base/backend/releases/$RELEASE_DIR' && tar -xzf backend-release.tgz && rm backend-release.tgz && corepack pnpm install --prod --frozen-lockfile && echo '$VERSION' > VERSION"
+      - name: Activate atomically and health-check
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote='${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}'
+          base="/srv/webapps/$VPS_SITE_DOMAIN"
+          ssh -i ~/.ssh/deploy_key "$remote" '
+            set -euo pipefail
+            base="'"$base"'"; version="'"$RELEASE_DIR"'"; service="'"$VPS_API_SERVICE_NAME"'"
+            test -f "$base/backend/shared/.env"
+            old_front="$(readlink -f "$base/frontend/current" || true)"; old_back="$(readlink -f "$base/backend/current" || true)"
+            ln -sfn "$base/frontend/releases/$version" "$base/frontend/current"
+            ln -sfn "$base/backend/releases/$version" "$base/backend/current"
+            sudo -n systemctl restart "$service"
+            for attempt in 1 2 3 4 5 6; do curl -fsS http://127.0.0.1:4000/api/v1/health && exit 0; sleep 2; done
+            [ -z "$old_front" ] || ln -sfn "$old_front" "$base/frontend/current"
+            [ -z "$old_back" ] || ln -sfn "$old_back" "$base/backend/current"
+            sudo -n systemctl restart "$service"
+            exit 1
+          '
+      - name: Seed initial story
+        if: inputs.run_seed == true
+        run: ssh -i ~/.ssh/deploy_key '${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}' "cd '/srv/webapps/$VPS_SITE_DOMAIN/backend/current' && corepack pnpm --filter @capitolo30/api seed"
+      - name: Prune old releases
+        run: ssh -i ~/.ssh/deploy_key '${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}' "for app in frontend backend; do cd '/srv/webapps/$VPS_SITE_DOMAIN/'\$app/releases && ls -1dt v* | tail -n +6 | xargs -r rm -rf; done"
+      - name: Tag default branch release
+        if: inputs.target_ref == github.event.repository.default_branch
+        run: |
+          git tag "v$VERSION" "${GITHUB_SHA}" 2>/dev/null || true
+          git push origin "v$VERSION" || true

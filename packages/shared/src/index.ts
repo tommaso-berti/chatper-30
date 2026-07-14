@@ -1,0 +1,83 @@
+import { z } from 'zod';
+
+export const storyStatusSchema = z.enum(['draft', 'published']);
+export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'image-caption', 'split-images', 'text-letter']);
+export const mediaVariantSchema = z.enum(['thumbnail', 'medium', 'large']);
+
+export const imageBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('image'),
+  mediaId: z.string(),
+  alt: z.string().max(240).default(''),
+  focalPoint: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).default({ x: 0.5, y: 0.5 })
+});
+export const textBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('text'),
+  title: z.string().max(120).optional(),
+  body: z.string().max(2400),
+  placement: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).default('bottom-left')
+});
+export const contentBlockSchema = z.discriminatedUnion('type', [imageBlockSchema, textBlockSchema]);
+
+export const sceneSchema = z.object({
+  id: z.string(),
+  chapterId: z.string(),
+  order: z.number().int().nonnegative(),
+  layout: sceneLayoutSchema,
+  blocks: z.array(contentBlockSchema).max(4),
+  durationMs: z.number().int().min(3000).max(60000).default(10000),
+  isHidden: z.boolean().default(false),
+  createdAt: z.string(),
+  updatedAt: z.string()
+});
+export const chapterSchema = z.object({
+  id: z.string(),
+  storyId: z.string(),
+  title: z.string().min(1).max(100),
+  subtitle: z.string().max(180).default(''),
+  order: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string()
+});
+export const storySchema = z.object({
+  id: z.string(),
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  title: z.string().min(1).max(100),
+  subtitle: z.string().max(240).default(''),
+  status: storyStatusSchema,
+  defaultSceneDurationMs: z.number().int().min(3000).max(60000).default(10000),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  publishedAt: z.string().nullable()
+});
+export const mediaAssetSchema = z.object({
+  id: z.string(),
+  originalFilename: z.string(),
+  mimeType: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  createdAt: z.string()
+});
+
+export const playbackStorySchema = z.object({
+  version: z.number().int().positive(),
+  story: storySchema.pick({ slug: true, title: true, subtitle: true, defaultSceneDurationMs: true }),
+  chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, order: true })),
+  scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, blocks: true, durationMs: true }))
+});
+
+export const unlockRequestSchema = z.object({ storySlug: z.string().regex(/^[a-z0-9-]+$/), pin: z.string().regex(/^\d{6,12}$/) });
+export const createChapterSchema = z.object({ title: z.string().min(1).max(100), subtitle: z.string().max(180).default('') });
+export const updateChapterSchema = createChapterSchema.partial();
+export const createSceneSchema = z.object({ chapterId: z.string(), layout: sceneLayoutSchema, durationMs: z.number().int().min(3000).max(60000).optional() });
+export const updateSceneSchema = z.object({ layout: sceneLayoutSchema.optional(), blocks: z.array(contentBlockSchema).max(4).optional(), durationMs: z.number().int().min(3000).max(60000).optional(), isHidden: z.boolean().optional() });
+export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
+
+export type Story = z.infer<typeof storySchema>;
+export type Chapter = z.infer<typeof chapterSchema>;
+export type Scene = z.infer<typeof sceneSchema>;
+export type SceneLayout = z.infer<typeof sceneLayoutSchema>;
+export type ContentBlock = z.infer<typeof contentBlockSchema>;
+export type MediaAsset = z.infer<typeof mediaAssetSchema>;
+export type PlaybackStory = z.infer<typeof playbackStorySchema>;
