@@ -4,12 +4,12 @@
   "private": true,
   "packageManager": "pnpm@10.13.1",
   "scripts": {
-    "dev": "pnpm --parallel --filter @capitolo30/web --filter @capitolo30/api dev",
-    "build": "pnpm --filter @capitolo30/shared build && pnpm --filter @capitolo30/web build && pnpm --filter @capitolo30/api build",
-    "lint": "pnpm -r lint",
-    "typecheck": "pnpm --filter @capitolo30/shared build && pnpm -r typecheck",
-    "test": "pnpm --filter @capitolo30/shared build && pnpm --filter @capitolo30/api test",
-    "seed": "pnpm --filter @capitolo30/api seed"
+    "dev": "corepack pnpm --parallel --filter @capitolo30/web --filter @capitolo30/api dev",
+    "build": "corepack pnpm --filter @capitolo30/shared build && corepack pnpm --filter @capitolo30/web build && corepack pnpm --filter @capitolo30/api build",
+    "lint": "corepack pnpm -r lint",
+    "typecheck": "corepack pnpm --filter @capitolo30/shared build && corepack pnpm -r typecheck",
+    "test": "corepack pnpm --filter @capitolo30/shared build && corepack pnpm --filter @capitolo30/api test",
+    "seed": "corepack pnpm --filter @capitolo30/api seed"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.36.0",

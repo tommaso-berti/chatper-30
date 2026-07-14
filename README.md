@@ -12,8 +12,8 @@ Album narrativo privato per un compleanno, pensato per TV, desktop e smartphone.
 
 ## Avvio locale
 
-1. Copia `apps/api/.env.example` in `apps/api/.env`.
-2. Avvia MongoDB locale e imposta `MONGODB_URI`.
+1. Copia `apps/api/.env.example` in `apps/api/.env` e `apps/web/.env.example` in `apps/web/.env`.
+2. Avvia MongoDB locale e imposta `MONGODB_URI` in `apps/api/.env`.
 3. Installa le dipendenze: `corepack pnpm install`.
 4. Avvia: `corepack pnpm dev`.
 
