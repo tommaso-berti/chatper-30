@@ -9,3 +9,5 @@ coverage/
 *.log
 backend-release.tgz
 _backend_release/
+local-storage/
+apps/api/.local-media/

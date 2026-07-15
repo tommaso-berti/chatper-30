@@ -70,9 +70,37 @@ export const playbackStorySchema = z.object({
 export const unlockRequestSchema = z.object({ storySlug: z.string().regex(/^[a-z0-9-]+$/), pin: z.string().regex(/^\d{6,12}$/) });
 export const createChapterSchema = z.object({ title: z.string().min(1).max(100), subtitle: z.string().max(180).default('') });
 export const updateChapterSchema = createChapterSchema.partial();
+export const updateStorySchema = z.object({
+  title: z.string().min(1).max(100).optional(),
+  subtitle: z.string().max(240).optional(),
+  defaultSceneDurationMs: z.number().int().min(3000).max(60000).optional()
+}).strict();
+export const updatePinSchema = z.object({ pin: z.string().regex(/^\d{6,12}$/) }).strict();
 export const createSceneSchema = z.object({ chapterId: z.string(), layout: sceneLayoutSchema, durationMs: z.number().int().min(3000).max(60000).optional() });
 export const updateSceneSchema = z.object({ layout: sceneLayoutSchema.optional(), blocks: z.array(contentBlockSchema).max(4).optional(), durationMs: z.number().int().min(3000).max(60000).optional(), isHidden: z.boolean().optional() });
 export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
+
+export const publishIssueSchema = z.object({ sceneId: z.string().optional(), code: z.string(), message: z.string() });
+export type PublishIssue = z.infer<typeof publishIssueSchema>;
+
+type DraftScene = Pick<Scene, 'id' | 'layout' | 'blocks' | 'isHidden'>;
+
+export function validateSceneForPublication(scene: DraftScene): PublishIssue[] {
+  if (scene.isHidden) return [];
+  const images = scene.blocks.filter((block) => block.type === 'image').length;
+  const texts = scene.blocks.filter((block) => block.type === 'text').length;
+  const issue = (message: string): PublishIssue => ({ sceneId: scene.id, code: 'INVALID_SCENE_LAYOUT', message });
+  if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') return images === 1 ? [] : [issue('richiede esattamente una foto')];
+  if (scene.layout === 'image-caption') return images === 1 && texts >= 1 ? [] : [issue('richiede una foto e almeno un testo')];
+  if (scene.layout === 'split-images') return images === 2 ? [] : [issue('richiede esattamente due foto')];
+  return images === 0 && texts >= 1 ? [] : [issue('richiede almeno un testo e nessuna foto')];
+}
+
+export function validatePublication(scenes: DraftScene[]): PublishIssue[] {
+  const visible = scenes.filter((scene) => !scene.isHidden);
+  if (!visible.length) return [{ code: 'NO_VISIBLE_SCENES', message: 'Aggiungi almeno una scena visibile prima di pubblicare.' }];
+  return visible.flatMap(validateSceneForPublication);
+}
 
 export type Story = z.infer<typeof storySchema>;
 export type Chapter = z.infer<typeof chapterSchema>;

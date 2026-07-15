@@ -1,4 +1,4 @@
-import type { ContentBlock, SceneLayout } from '@capitolo30/shared';
+import type { ContentBlock, PlaybackStory, SceneLayout } from '@capitolo30/shared';
 
 export type DbStory = {
   _id: string;
@@ -24,13 +24,15 @@ export type DbMedia = {
   originalPath: string;
   variants: Record<'thumbnail' | 'medium' | 'large', string>;
   createdAt: Date;
+  deletedAt: Date | null;
 };
 export type DbPublication = {
   _id: string;
   storyId: string;
   version: number;
-  playback: unknown;
+  playback: PlaybackStory;
   mediaIds: string[];
+  contentHash: string;
   createdAt: Date;
 };
 export type DbUser = { _id: string; auth0UserId?: string; email: string; name: string; role: 'owner'; createdAt: Date; updatedAt: Date };

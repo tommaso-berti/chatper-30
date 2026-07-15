@@ -5,18 +5,19 @@
 - SPA React con due aree: player `/story/:slug` e editor `/admin`.
 - API Fastify sotto `/api/v1`.
 - MongoDB per contenuti, sessioni, utenti e snapshot pubblicati.
-- Media su filesystem VPS in `backend/shared/media`, serviti solo dall'API dopo autorizzazione.
+- Media su filesystem VPS in `storage/media`; in locale la root speculare consigliata è `local-storage/chapter30/storage/media`. I file restano sempre fuori dalle release e sono serviti solo dall'API dopo autorizzazione.
 
 ## Flusso viewer
 
 1. Il browser invia il PIN a `POST /viewer/unlock`.
-2. L'API salva il grant viewer nella sessione Mongo.
+2. L'API salva il grant viewer nella sessione Mongo; dopo troppi tentativi consecutivi il rate limit blocca temporaneamente nuovi unlock.
 3. Il player richiede il playback dell'ultimo snapshot pubblicato.
 4. Le varianti media vengono autorizzate verificando il grant e la pubblicazione.
+5. Con PIN valido ma nessuno snapshot pubblicato, il player informa che il capitolo deve essere pubblicato dall'editor.
 
 ## Flusso admin
 
 1. Auth0 completa il code flow e l'API controlla email verificata e policy owner-only.
-2. L'editor modifica `stories`, `chapters` e `scenes` in bozza.
-3. La pubblicazione compone un documento immutabile in `story_publications`.
-4. Il player continua a leggere la versione precedente fino al completamento atomico della pubblicazione.
+2. L'editor autosalva `stories`, `chapters` e `scenes` in bozza; le cancellazioni modificano solo la bozza e non gli snapshot esistenti. Cancellare una foto la rimuove dalla libreria e da tutte le scene della bozza; se è referenziata da uno snapshot pubblicato viene archiviata internamente per continuare a servirlo, altrimenti vengono rimossi record, originale e varianti.
+3. L'anteprima admin legge la composizione corrente owner-only, mentre il player pubblico legge esclusivamente snapshot pubblicati.
+4. La pubblicazione valida i layout e i media, poi compone un documento immutabile in `story_publications`; l'inserimento dello snapshot è il cambio atomico visibile al player.

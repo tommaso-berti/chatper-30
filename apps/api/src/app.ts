@@ -28,8 +28,13 @@ export async function buildApp() {
   });
   app.setErrorHandler((error, _request, reply) => {
     const status = error instanceof ZodError ? 400 : (error as { statusCode?: number }).statusCode ?? 500;
+    const code = status === 429
+      ? 'RATE_LIMIT_EXCEEDED'
+      : error instanceof ZodError
+        ? 'VALIDATION_ERROR'
+        : (error as Error).message || 'INTERNAL_ERROR';
     if (status >= 500) app.log.error(error);
-    reply.code(status).send({ code: error instanceof ZodError ? 'VALIDATION_ERROR' : (error as Error).message || 'INTERNAL_ERROR' });
+    reply.code(status).send({ code });
   });
   app.get('/api/v1/health', async () => {
     await getDb().command({ ping: 1 });

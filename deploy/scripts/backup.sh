@@ -12,5 +12,5 @@ source "$ENV_FILE"
 set +a
 mkdir -p "$DEST/daily"
 mongodump --uri "$MONGODB_URI" --db "$MONGODB_DB_NAME" --archive="${DEST}/daily/mongo-${STAMP}.archive.gz" --gzip
-tar -C "${BASE}/backend/shared" -czf "${DEST}/daily/media-${STAMP}.tar.gz" media
+tar -C "${BASE}/storage" -czf "${DEST}/daily/media-${STAMP}.tar.gz" media
 find "$DEST/daily" -type f -mtime +7 -delete

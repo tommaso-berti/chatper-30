@@ -19,7 +19,7 @@ const schema = z.object({
   AUTH0_LOGOUT_RETURN_URL: z.string().url().default('http://localhost:5173/admin'),
   OWNER_EMAILS: z.string().default(''),
   VIEWER_PIN: z.string().regex(/^\d{6,12}$/).default('123456'),
-  MEDIA_ROOT: z.string().min(1).default('./.local-media')
+  MEDIA_ROOT: z.string().min(1).default('../../local-storage/chapter30/storage/media')
 });
 
 export const env = schema.parse(process.env);

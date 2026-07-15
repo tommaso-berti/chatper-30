@@ -32,3 +32,7 @@ export async function createImageVariants(buffer: Buffer, mimetype: string, orig
     throw error;
   }
 }
+
+export async function removeImageFiles(media: { originalPath: string; variants: Record<'thumbnail' | 'medium' | 'large', string> }) {
+  await Promise.all([rm(media.originalPath, { force: true }), ...Object.values(media.variants).map((file) => rm(file, { force: true }))]);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentBlockSchema, unlockRequestSchema } from '@capitolo30/shared';
+import { contentBlockSchema, unlockRequestSchema, validatePublication } from '@capitolo30/shared';
 
 describe('viewer and scene contracts', () => {
   it('accepts a valid six digit viewer PIN and story slug', () => {
@@ -12,5 +12,14 @@ describe('viewer and scene contracts', () => {
 
   it('keeps image focal points inside the normalized viewport', () => {
     expect(() => contentBlockSchema.parse({ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: 1.1, y: 0.5 } })).toThrow();
+  });
+
+  it('requires useful blocks for every visible layout before publication', () => {
+    expect(validatePublication([{ id: 'scene-1', isHidden: false, layout: 'split-images', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }] }])).toHaveLength(1);
+    expect(validatePublication([{ id: 'scene-2', isHidden: false, layout: 'image-caption', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }, { id: 'text-1', type: 'text', body: 'Ciao', placement: 'bottom-left' }] }])).toEqual([]);
+  });
+
+  it('does not publish an empty visible draft', () => {
+    expect(validatePublication([])).toMatchObject([{ code: 'NO_VISIBLE_SCENES' }]);
   });
 });
