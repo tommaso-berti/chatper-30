@@ -6,6 +6,10 @@
 | viewer | `unlock-submit` | Invio del PIN |
 | player | `story-player` | Contenitore player pubblicato |
 | player | `player-previous` / `player-next` | Navigazione scene |
+| player | `book-cover` / `book-open-gift` | Copertina e apertura del regalo |
+| player | `book-chapter-opener` / `book-chapter-continue` | Apertura e avvio di un capitolo |
+| player | `book-index-toggle` / `book-index` | Indice discreto dei capitoli |
+| player | `book-progress-chapter` / `book-progress-pages` | Avanzamento del percorso guidato |
 | admin | `admin-login` | Avvio login Auth0 |
 | admin | `story-editor` | Contenitore editor |
 | admin | `publish-story` | Pubblicazione snapshot |

@@ -2,8 +2,17 @@ import { FormEvent, useState } from 'react';
 import { Box, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../api/client.js';
+import { ApiError, api } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
+
+function getUnlockErrorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'RATE_LIMIT_EXCEEDED') return 'Troppi tentativi. Riprova tra qualche minuto.';
+    if (error.code === 'INVALID_PIN') return 'Il PIN non è corretto.';
+    return 'Non riesco a verificare il PIN in questo momento.';
+  }
+  return 'Connessione al server non disponibile. Verifica che l’API sia attiva.';
+}
 
 export function UnlockPage() {
   const [pin, setPin] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(false); const navigate = useNavigate();
@@ -15,8 +24,7 @@ export function UnlockPage() {
       await api('/viewer/unlock', { method: 'POST', body: JSON.stringify({ storySlug: 'capitolo-30', pin }) });
       navigate('/story/capitolo-30');
     } catch (error) {
-      const code = error instanceof Error ? error.message : 'REQUEST_FAILED';
-      setError(code === 'RATE_LIMIT_EXCEEDED' ? 'Troppi tentativi. Riprova tra qualche minuto.' : 'Il PIN non è corretto.');
+      setError(getUnlockErrorMessage(error));
     } finally {
       setLoading(false);
     }
