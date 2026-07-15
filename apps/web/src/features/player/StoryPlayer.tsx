@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Drawer, IconButton, LinearProgress, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
+import { Box, Button, Dialog, Drawer, IconButton, LinearProgress, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded';
-import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -29,6 +29,63 @@ function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
   return block ? apiUrl(`/media/${block.mediaId}/large`) : undefined;
 }
 
+function imageObjectPosition(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
+  return block ? `${block.focalPoint.x * 100}% ${block.focalPoint.y * 100}%` : 'center';
+}
+
+function SceneImage({ image, alt, overlay = false }: { image?: Extract<ContentBlock, { type: 'image' }>; alt: string; overlay?: boolean }) {
+  const src = imageSrc(image);
+  const [isPortrait, setIsPortrait] = useState(false);
+  if (!image || !src) return null;
+  const objectPosition = imageObjectPosition(image);
+  const useContainedLayout = isPortrait;
+
+  return <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        inset: -24,
+        backgroundImage: `url(${src})`,
+        backgroundSize: 'cover',
+        backgroundPosition: objectPosition,
+        filter: 'blur(28px)',
+        transform: 'scale(1.08)',
+        opacity: useContainedLayout ? 0.92 : 0.42
+      }}
+    />
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        background: useContainedLayout
+          ? 'linear-gradient(180deg, rgba(14,10,12,.24), rgba(14,10,12,.52))'
+          : 'linear-gradient(180deg, rgba(14,10,12,.08), rgba(14,10,12,.28))'
+      }}
+    />
+    <Box
+      component="img"
+      src={src}
+      alt={alt}
+      onLoad={(event) => {
+        const { naturalWidth, naturalHeight } = event.currentTarget;
+        setIsPortrait(naturalHeight > naturalWidth);
+      }}
+      sx={{
+        position: 'relative',
+        zIndex: 1,
+        width: '100%',
+        height: '100%',
+        objectFit: useContainedLayout ? 'contain' : 'cover',
+        objectPosition,
+        p: useContainedLayout ? { xs: 1, md: 2 } : 0
+      }}
+    />
+    {overlay && <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(14,10,12,.12), rgba(14,10,12,.42))', pointerEvents: 'none', zIndex: 2 }} />}
+  </Box>;
+}
+
 function StoryCopy({ scene, onPaper = false }: { scene: PlaybackScene; onPaper?: boolean }) {
   const texts = textBlocks(scene.blocks);
   if (!texts.length) return null;
@@ -38,33 +95,102 @@ function StoryCopy({ scene, onPaper = false }: { scene: PlaybackScene; onPaper?:
   </Box>)}</Stack>;
 }
 
+function ImageAnnotationButton({ onClick }: { onClick: () => void }) {
+  return <IconButton
+    data-qa="image-annotation-trigger"
+    aria-label="Apri annotazione"
+    onClick={onClick}
+    sx={{
+      width: 52,
+      height: 52,
+      color: bookPaper,
+      background: 'rgba(23,19,21,.74)',
+      backdropFilter: 'blur(16px)',
+      boxShadow: '0 10px 28px rgba(0,0,0,.32)',
+      border: '1px solid rgba(255,248,244,.18)',
+      animation: 'annotation-pulse 2.4s ease-in-out infinite',
+      '@keyframes annotation-pulse': {
+        '0%, 100%': { transform: 'scale(1)', boxShadow: '0 10px 28px rgba(0,0,0,.32)' },
+        '50%': { transform: 'scale(1.09)', boxShadow: '0 12px 34px rgba(0,0,0,.42), 0 0 0 7px rgba(255,248,244,.13)' }
+      },
+      '&:hover': { background: 'rgba(23,19,21,.88)', animationPlayState: 'paused' },
+      '@media (prefers-reduced-motion: reduce)': { animation: 'none' }
+    }}
+  >
+    <ChatBubbleOutlineRoundedIcon />
+  </IconButton>;
+}
+
+function ImageAnnotationDialog({ open, onClose, scene }: { open: boolean; onClose: () => void; scene: PlaybackScene }) {
+  return <Dialog
+    open={open}
+    onClose={onClose}
+    fullWidth
+    maxWidth="sm"
+    PaperProps={{
+      'data-qa': 'image-annotation-dialog',
+      sx: {
+        overflow: 'hidden',
+        color: bookInk,
+        background: 'linear-gradient(180deg, #FFF8F4 0%, #F8EEE8 100%)',
+        borderRadius: { xs: 2, md: 3 },
+        boxShadow: '0 28px 90px rgba(0,0,0,.42)'
+      }
+    }}
+    BackdropProps={{ sx: { background: 'rgba(12,9,10,.72)', backdropFilter: 'blur(8px)' } }}
+  >
+    <Box sx={{ position: 'relative', px: { xs: 2.5, md: 3.5 }, py: { xs: 2.5, md: 3.5 } }}>
+      <Box sx={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle at top right, rgba(169,107,120,.12), transparent 40%)', pointerEvents: 'none' }} />
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2} sx={{ position: 'relative' }}>
+        <Box>
+          <Typography sx={{ color: bookRose, letterSpacing: '.16em', fontSize: '.74rem', fontWeight: 700, textTransform: 'uppercase' }}>Annotazione</Typography>
+          <Typography component="h2" sx={{ mt: .75, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '2.4rem', md: '3.2rem' }, lineHeight: .9, fontWeight: 600 }}>Dietro questa foto</Typography>
+        </Box>
+        <IconButton data-qa="image-annotation-close" aria-label="Chiudi annotazione" onClick={onClose} sx={{ color: bookInk, mt: -.5, mr: -.5 }}>
+          <CloseRoundedIcon />
+        </IconButton>
+      </Stack>
+      <Box sx={{ position: 'relative', mt: 2.5, maxHeight: 'min(70dvh, 720px)', overflowY: 'auto', pr: { xs: .5, md: 1 } }}>
+        <StoryCopy scene={scene} onPaper />
+      </Box>
+    </Box>
+  </Dialog>;
+}
+
 function StoryScene({ scene }: { scene: PlaybackScene }) {
   const images = imageBlocks(scene.blocks);
+  const texts = textBlocks(scene.blocks);
   const firstImage = images[0];
-  const firstImageSx = { width: '100%', height: '100%', objectFit: 'cover', objectPosition: firstImage ? `${firstImage.focalPoint.x * 100}% ${firstImage.focalPoint.y * 100}%` : 'center' } as const;
-  const textPlacement = textBlocks(scene.blocks)[0]?.placement ?? 'bottom-left';
   const copyOnPaper = <StoryCopy scene={scene} onPaper />;
+  const [annotationOpen, setAnnotationOpen] = useState(false);
+  const hasAnnotation = texts.length > 0;
 
   if (scene.layout === 'text-letter') return <Box data-qa="book-letter-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: { xs: 2, md: 5 }, background: 'radial-gradient(circle at 50% 15%, #4A303A, #171315 68%)' }}>
     <Box sx={{ width: 'min(100%, 850px)', maxHeight: 'calc(100dvh - 72px)', overflowY: 'auto', p: { xs: 3.5, md: 7 }, color: bookInk, background: bookPaper, boxShadow: '0 28px 70px rgba(0,0,0,.38)', borderRadius: { xs: 2, md: .5 }, border: '1px solid rgba(255,255,255,.45)' }}>{copyOnPaper}</Box>
   </Box>;
 
   if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, background: '#171315' }}>
-    {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, overflow: 'hidden', background: '#2B1F24' }}><Box component="img" src={imageSrc(image)} alt={image.alt} sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${image.focalPoint.x * 100}% ${image.focalPoint.y * 100}%` }} /></Box>)}
+    {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, position: 'relative', overflow: 'hidden', background: '#2B1F24' }}><SceneImage image={image} alt={image.alt} /></Box>)}
   </Box>;
 
   if (scene.layout === 'image-caption') {
-    const textFirst = textPlacement === 'top-left' || textPlacement === 'bottom-left';
-    return <Box data-qa="book-caption-page" sx={{ minHeight: '100%', display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.45fr) minmax(320px, .95fr)' }, gridTemplateAreas: { xs: '"image" "copy"', md: textFirst ? '"copy image"' : '"image copy"' }, background: '#171315' }}>
-      <Box sx={{ gridArea: 'image', minHeight: { xs: '43dvh', md: '100%' }, overflow: 'hidden', background: '#2B1F24' }}>{firstImage && <Box component="img" src={imageSrc(firstImage)} alt={firstImage.alt} sx={firstImageSx} />}</Box>
-      <Box sx={{ gridArea: 'copy', display: 'grid', placeItems: 'center', p: { xs: 3, md: 6 }, background: bookPaper, overflowY: 'auto' }}>{copyOnPaper}</Box>
-    </Box>;
+    return <>
+      <Box data-qa="book-caption-page" sx={{ minHeight: '100%', background: '#171315' }}>
+        <Box data-qa="book-caption-image" sx={{ gridArea: 'image', position: 'relative', minHeight: { xs: '100dvh', md: '100%' }, overflow: 'hidden', background: '#2B1F24' }}>
+          <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} overlay={hasAnnotation} />
+          {hasAnnotation && <Box sx={{ position: 'absolute', top: { xs: 96, md: 104 }, right: { xs: 16, md: 24 }, zIndex: 2 }}>
+            <ImageAnnotationButton onClick={() => setAnnotationOpen(true)} />
+          </Box>}
+        </Box>
+      </Box>
+      {hasAnnotation && <ImageAnnotationDialog open={annotationOpen} onClose={() => setAnnotationOpen(false)} scene={scene} />}
+    </>;
   }
 
   const cover = scene.layout === 'cover';
   return <Box data-qa={cover ? 'book-cover-scene' : 'book-photo-page'} sx={{ minHeight: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315' }}>
-    {firstImage && <Box component="img" src={imageSrc(firstImage)} alt={firstImage.alt} sx={firstImageSx} />}
-    {textBlocks(scene.blocks).length > 0 && <><Box sx={{ position: 'absolute', inset: 0, background: cover ? 'linear-gradient(180deg, rgba(14,10,12,.32), rgba(14,10,12,.72))' : 'linear-gradient(180deg, rgba(14,10,12,.08), rgba(14,10,12,.7))' }} />
+    <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} />
+    {texts.length > 0 && <><Box sx={{ position: 'absolute', inset: 0, background: cover ? 'linear-gradient(180deg, rgba(14,10,12,.32), rgba(14,10,12,.72))' : 'linear-gradient(180deg, rgba(14,10,12,.08), rgba(14,10,12,.7))' }} />
       <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: cover ? 'center' : 'end', p: { xs: 3, md: 7 }, pointerEvents: 'none' }}><Box sx={{ width: 'min(100%, 760px)', textShadow: '0 3px 20px rgba(0,0,0,.5)' }}><StoryCopy scene={scene} /></Box></Box>
     </>}
   </Box>;
@@ -150,9 +276,36 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     if (startX !== undefined && endX !== undefined && Math.abs(endX - startX) > 52) change(endX < startX ? 1 : -1);
     touchStartX.current = undefined;
   }} sx={{ position: 'fixed', inset: 0, height: '100dvh', minHeight: '100dvh', color: playerText, background: '#171315', overflow: 'hidden', touchAction: 'pan-y', '& .MuiIconButton-root': { color: playerText } }}>
-    <Box data-qa="book-header" sx={{ position: 'fixed', zIndex: 4, top: 0, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: { xs: 1.5, md: 2.5 }, background: 'linear-gradient(rgba(0,0,0,.48), transparent)', pointerEvents: 'none' }}>
-      <Stack spacing={.25}><Typography sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '1.8rem', md: '2.15rem' }, lineHeight: .85 }}>{playback.story.title}</Typography><Typography variant="caption" sx={{ color: 'rgba(255,248,244,.72)' }}>Capitolo {currentChapterIndex + 1} di {groups.length}{scenePosition ? ` · ricordo ${scenePosition}` : ''}</Typography></Stack>
-      <IconButton data-qa="book-index-toggle" aria-label="Apri l’indice" onClick={() => setIndexOpen(true)} sx={{ pointerEvents: 'auto', background: 'rgba(23,19,21,.42)', '&:hover': { background: 'rgba(23,19,21,.72)' } }}><MenuBookRoundedIcon /></IconButton>
+    <Box data-qa="book-header" sx={{ position: 'fixed', zIndex: 4, top: 0, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', p: { xs: 1.5, md: 2.5 }, pointerEvents: 'none' }}>
+      <Stack
+        component="button"
+        type="button"
+        data-qa="book-index-toggle"
+        aria-label="Apri l’indice dei capitoli"
+        onClick={() => setIndexOpen(true)}
+        spacing={.25}
+        sx={{
+          pointerEvents: 'auto',
+          px: { xs: 1.25, md: 1.5 },
+          py: { xs: 1, md: 1.25 },
+          textAlign: 'left',
+          color: playerText,
+          border: '1px solid rgba(255,248,244,.16)',
+          borderRadius: 1.5,
+          background: 'rgba(23,19,21,.7)',
+          backdropFilter: 'blur(18px)',
+          boxShadow: '0 10px 30px rgba(0,0,0,.24)',
+          cursor: 'pointer',
+          appearance: 'none',
+          WebkitAppearance: 'none',
+          '&:hover': { background: 'rgba(23,19,21,.84)', transform: 'translateY(-1px)' },
+          '&:focus-visible': { outline: '2px solid rgba(255,248,244,.9)', outlineOffset: 3 },
+          transition: 'background .2s ease, transform .2s ease, box-shadow .2s ease'
+        }}
+      >
+        <Typography sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '1.8rem', md: '2.15rem' }, lineHeight: .85 }}>{playback.story.title}</Typography>
+        <Typography variant="caption" sx={{ color: 'rgba(255,248,244,.78)' }}>Capitolo {currentChapterIndex + 1} di {groups.length}{scenePosition ? ` · ricordo ${scenePosition}` : ''}</Typography>
+      </Stack>
     </Box>
 
     <AnimatePresence mode="wait"><motion.div key={`${current.kind}-${current.kind === 'scene' ? current.scene.id : current.chapter.id}`} initial={reducedMotion ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -20 }} transition={{ duration: .42, ease: 'easeOut' }} style={{ width: '100%', height: '100%', minHeight: '100dvh' }}>
@@ -170,7 +323,7 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
       </Stack></Stack>
     </Box>
 
-    <Drawer anchor="right" open={indexOpen} onClose={() => setIndexOpen(false)} PaperProps={{ 'data-qa': 'book-index', sx: { width: 'min(100%, 390px)', color: bookInk, background: bookPaper, p: 1.5 } }}>
+    <Drawer anchor="left" open={indexOpen} onClose={() => setIndexOpen(false)} PaperProps={{ 'data-qa': 'book-index', sx: { width: 'min(100%, 390px)', color: bookInk, background: bookPaper, p: 1.5 } }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
       <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} primaryTypographyProps={{ fontWeight: 700 }} secondaryTypographyProps={{ sx: { mt: .35 } }} /></ListItemButton>)}</List>
