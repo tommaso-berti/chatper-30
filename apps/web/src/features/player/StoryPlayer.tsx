@@ -127,19 +127,20 @@ function ImageAnnotationDialog({ open, onClose, scene }: { open: boolean; onClos
     onClose={onClose}
     fullWidth
     maxWidth="sm"
-    PaperProps={{
-      'data-qa': 'image-annotation-dialog',
-      sx: {
-        overflow: 'hidden',
-        color: bookInk,
-        background: 'linear-gradient(180deg, #FFF8F4 0%, #F8EEE8 100%)',
-        borderRadius: { xs: 2, md: 3 },
-        boxShadow: '0 28px 90px rgba(0,0,0,.42)'
-      }
+    slotProps={{
+      paper: {
+        sx: {
+          overflow: 'hidden',
+          color: bookInk,
+          background: 'linear-gradient(180deg, #FFF8F4 0%, #F8EEE8 100%)',
+          borderRadius: { xs: 2, md: 3 },
+          boxShadow: '0 28px 90px rgba(0,0,0,.42)'
+        }
+      },
+      backdrop: { sx: { background: 'rgba(12,9,10,.72)', backdropFilter: 'blur(8px)' } }
     }}
-    BackdropProps={{ sx: { background: 'rgba(12,9,10,.72)', backdropFilter: 'blur(8px)' } }}
   >
-    <Box sx={{ position: 'relative', px: { xs: 2.5, md: 3.5 }, py: { xs: 2.5, md: 3.5 } }}>
+    <Box data-qa="image-annotation-dialog" sx={{ position: 'relative', px: { xs: 2.5, md: 3.5 }, py: { xs: 2.5, md: 3.5 } }}>
       <Box sx={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle at top right, rgba(169,107,120,.12), transparent 40%)', pointerEvents: 'none' }} />
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2} sx={{ position: 'relative' }}>
         <Box>
@@ -376,10 +377,12 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
       </Stack></Stack>
     </Box>
 
-    <Drawer anchor="left" open={indexOpen} onClose={() => setIndexOpen(false)} PaperProps={{ 'data-qa': 'book-index', sx: { width: 'min(100%, 390px)', color: bookInk, background: bookPaper, p: 1.5 } }}>
+    <Drawer anchor="left" open={indexOpen} onClose={() => setIndexOpen(false)} slotProps={{ paper: { sx: { width: 'min(100%, 390px)', color: bookInk, background: bookPaper, p: 1.5 } } }}>
+      <Box data-qa="book-index">
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
-      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} primaryTypographyProps={{ fontWeight: 700 }} secondaryTypographyProps={{ sx: { mt: .35 } }} /></ListItemButton>)}</List>
+      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} slotProps={{ primary: { fontWeight: 700 }, secondary: { sx: { mt: .35 } } }} /></ListItemButton>)}</List>
+      </Box>
     </Drawer>
   </Box>;
 }
