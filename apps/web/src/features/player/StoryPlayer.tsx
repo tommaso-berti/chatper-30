@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Dialog, Drawer, IconButton, LinearProgress, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
+import { Box, Button, Drawer, IconButton, LinearProgress, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
@@ -59,7 +58,7 @@ function imageObjectPosition(block: PlayerImage | undefined) {
   return block ? `${block.focalPoint.x * 100}% ${block.focalPoint.y * 100}%` : 'center';
 }
 
-function SceneImage({ image, alt, overlay = false, kenBurnsMs }: { image?: PlayerImage; alt: string; overlay?: boolean; kenBurnsMs?: number }) {
+function SceneImage({ image, alt, overlay = false, kenBurnsMs, fit }: { image?: PlayerImage; alt: string; overlay?: boolean; kenBurnsMs?: number; fit?: 'contain' | 'cover' | 'auto' }) {
   const variant = usePlayerImageVariant();
   const reducedMotion = useReducedMotion();
   const src = imageSrc(image, variant);
@@ -83,8 +82,8 @@ function SceneImage({ image, alt, overlay = false, kenBurnsMs }: { image?: Playe
 
   if (!image || !src) return null;
   const objectPosition = imageObjectPosition(image);
-  const useContainedLayout = isPortrait;
-  const kenBurns = Boolean(kenBurnsMs && kenBurnsMs > 0 && !reducedMotion);
+  const useContainedLayout = fit === 'contain' || (fit !== 'cover' && isPortrait);
+  const kenBurns = Boolean(kenBurnsMs && kenBurnsMs > 0 && !reducedMotion && !useContainedLayout);
 
   return <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
     <Box
@@ -155,71 +154,7 @@ function StoryCopy({ scene, onPaper = false }: { scene: PlaybackScene; onPaper?:
   </Box>)}</Stack>;
 }
 
-function ImageAnnotationButton({ onClick }: { onClick: () => void }) {
-  return <IconButton
-    data-qa="image-annotation-trigger"
-    aria-label="Apri annotazione"
-    onClick={onClick}
-    sx={{
-      width: 52,
-      height: 52,
-      color: bookPaper,
-      background: 'rgba(23,19,21,.74)',
-      backdropFilter: 'blur(16px)',
-      boxShadow: '0 10px 28px rgba(0,0,0,.32)',
-      border: '1px solid rgba(255,248,244,.18)',
-      animation: 'annotation-pulse 2.4s ease-in-out infinite',
-      '@keyframes annotation-pulse': {
-        '0%, 100%': { transform: 'scale(1)', boxShadow: '0 10px 28px rgba(0,0,0,.32)' },
-        '50%': { transform: 'scale(1.09)', boxShadow: '0 12px 34px rgba(0,0,0,.42), 0 0 0 7px rgba(255,248,244,.13)' }
-      },
-      '&:hover': { background: 'rgba(23,19,21,.88)', animationPlayState: 'paused' },
-      '@media (prefers-reduced-motion: reduce)': { animation: 'none' }
-    }}
-  >
-    <ChatBubbleOutlineRoundedIcon />
-  </IconButton>;
-}
-
-function ImageAnnotationDialog({ open, onClose, scene }: { open: boolean; onClose: () => void; scene: PlaybackScene }) {
-  return <Dialog
-    open={open}
-    onClose={onClose}
-    fullWidth
-    maxWidth="sm"
-    slotProps={{
-      paper: {
-        sx: {
-          overflow: 'hidden',
-          color: bookInk,
-          background: 'linear-gradient(180deg, #FFF8F4 0%, #F8EEE8 100%)',
-          borderRadius: { xs: 2, md: 3 },
-          boxShadow: '0 28px 90px rgba(0,0,0,.42)'
-        }
-      },
-      backdrop: { sx: { background: 'rgba(12,9,10,.72)', backdropFilter: 'blur(8px)' } }
-    }}
-  >
-    <Box data-qa="image-annotation-dialog" sx={{ position: 'relative', px: { xs: 2.5, md: 3.5 }, py: { xs: 2.5, md: 3.5 } }}>
-      <Box sx={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle at top right, rgba(169,107,120,.12), transparent 40%)', pointerEvents: 'none' }} />
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2} sx={{ position: 'relative' }}>
-        <Box>
-          <Typography sx={{ color: bookRose, letterSpacing: '.16em', fontSize: '.74rem', fontWeight: 700, textTransform: 'uppercase' }}>Annotazione</Typography>
-          <Typography component="h2" sx={{ mt: .75, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '2.4rem', md: '3.2rem' }, lineHeight: .9, fontWeight: 600 }}>Dietro questa foto</Typography>
-        </Box>
-        <IconButton data-qa="image-annotation-close" aria-label="Chiudi annotazione" onClick={onClose} sx={{ color: bookInk, mt: -.5, mr: -.5 }}>
-          <CloseRoundedIcon />
-        </IconButton>
-      </Stack>
-      <Box sx={{ position: 'relative', mt: 2.5, maxHeight: 'min(70dvh, 720px)', overflowY: 'auto', pr: { xs: .5, md: 1 } }}>
-        <StoryCopy scene={scene} onPaper />
-      </Box>
-    </Box>
-  </Dialog>;
-}
-
 const contentBottomPad = { xs: 'calc(112px + env(safe-area-inset-bottom, 0px))', md: 'calc(120px + env(safe-area-inset-bottom, 0px))' } as const;
-const annotationHintKey = 'capitolo30.annotation-hint-seen';
 
 const letterPaperSx = {
   maxHeight: 'calc(100dvh - 168px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
@@ -567,17 +502,7 @@ function StoryScene({ scene, onCollageLightboxChange, autoplay, onVideoEnded }: 
   const images = imageBlocks(scene.blocks);
   const texts = textBlocks(scene.blocks);
   const firstImage = images[0];
-  const [annotationOpen, setAnnotationOpen] = useState(false);
-  const [showAnnotationHint, setShowAnnotationHint] = useState(() => {
-    try { return sessionStorage.getItem(annotationHintKey) !== '1'; } catch { return true; }
-  });
-  const hasAnnotation = texts.length > 0;
   const kenBurnsMs = scene.layout === 'cover' || scene.layout === 'fullscreen-image' ? scene.durationMs : undefined;
-
-  const dismissAnnotationHint = useCallback(() => {
-    setShowAnnotationHint(false);
-    try { sessionStorage.setItem(annotationHintKey, '1'); } catch { /* ignore */ }
-  }, []);
 
   if (scene.layout === 'text-letter') return <LetterScene scene={scene} />;
 
@@ -590,40 +515,25 @@ function StoryScene({ scene, onCollageLightboxChange, autoplay, onVideoEnded }: 
   </Box>;
 
   if (scene.layout === 'image-caption') {
-    return <>
-      <Box data-qa="book-caption-page" sx={{ minHeight: '100%', background: '#171315' }}>
-        <Box data-qa="book-caption-image" sx={{ gridArea: 'image', position: 'relative', minHeight: { xs: '100dvh', md: '100%' }, overflow: 'hidden', background: '#2B1F24' }}>
-          <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} overlay={hasAnnotation} />
-          {hasAnnotation && <Stack
-            direction="row"
-            alignItems="center"
-            spacing={1.25}
-            sx={{ position: 'absolute', top: { xs: 'calc(88px + env(safe-area-inset-top, 0px))', md: 'calc(96px + env(safe-area-inset-top, 0px))' }, right: { xs: 16, md: 24 }, zIndex: 2, maxWidth: 'min(78vw, 340px)' }}
-          >
-            {showAnnotationHint && <Box
-              data-qa="image-annotation-hint"
-              sx={{
-                px: 1.5,
-                py: 1,
-                color: bookPaper,
-                fontSize: '.82rem',
-                lineHeight: 1.35,
-                textAlign: 'right',
-                background: 'rgba(23,19,21,.78)',
-                backdropFilter: 'blur(14px)',
-                border: '1px solid rgba(255,248,244,.16)',
-                borderRadius: 1.5,
-                boxShadow: '0 10px 28px rgba(0,0,0,.28)'
-              }}
-            >
-              C’è una nota dietro questa foto
-            </Box>}
-            <ImageAnnotationButton onClick={() => { dismissAnnotationHint(); setAnnotationOpen(true); }} />
-          </Stack>}
-        </Box>
+    const captionBody = texts.map((text) => [text.title?.trim(), text.body.trim()].filter(Boolean).join('\n')).filter(Boolean).join('\n\n')
+      || firstImage?.alt.trim()
+      || '';
+    const hasCaption = Boolean(captionBody);
+    return <Box data-qa="book-caption-page" sx={{ height: '100%', minHeight: '100%', position: 'relative', overflow: 'hidden', background: '#171315' }}>
+      <Box data-qa="book-caption-image" sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
+        <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} fit="contain" />
       </Box>
-      {hasAnnotation && <ImageAnnotationDialog open={annotationOpen} onClose={() => setAnnotationOpen(false)} scene={scene} />}
-    </>;
+      {hasCaption && <>
+        <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}>
+          <Box data-qa="book-caption-text" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
+            {texts.length > 0
+              ? <StoryCopy scene={scene} />
+              : <Typography sx={{ fontSize: { xs: '1rem', md: '1.28rem' }, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{captionBody}</Typography>}
+          </Box>
+        </Box>
+      </>}
+    </Box>;
   }
 
   const cover = scene.layout === 'cover';
@@ -740,7 +650,7 @@ function EmptyPlayer() {
   return <Box data-qa="story-player-empty" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: playerText, background: '#171315' }}><Typography>Nessun ricordo pubblicato.</Typography></Box>;
 }
 
-function BookPlayer({ playback, present }: { playback: PlaybackStory; present: boolean }) {
+function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { playback: PlaybackStory; present: boolean; initialSceneId?: string; initialChapterId?: string }) {
   const groups = useMemo<ChapterGroup[]>(() => {
     const entries = playback.scenes.map((scene, sceneIndex) => ({ scene, sceneIndex }));
     const known = playback.chapters.map((chapter) => ({ ...chapter, scenes: entries.filter((entry) => entry.scene.chapterId === chapter.id) })).filter((chapter) => chapter.scenes.length > 0);
@@ -751,8 +661,19 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     const content = groups.flatMap((chapter, chapterIndex) => [{ kind: 'chapter' as const, chapter, chapterIndex }, ...chapter.scenes.map(({ scene, sceneIndex }) => ({ kind: 'scene' as const, chapter, chapterIndex, scene, sceneIndex }))]);
     return content.length ? [...content, { kind: 'closing' as const }] : content;
   }, [groups]);
-  const [started, setStarted] = useState(false);
-  const [pageIndex, setPageIndex] = useState(0);
+  const startAt = useMemo(() => {
+    if (initialSceneId) {
+      const scenePage = pages.findIndex((page) => page.kind === 'scene' && page.scene.id === initialSceneId);
+      if (scenePage >= 0) return { started: true, pageIndex: scenePage };
+    }
+    if (initialChapterId) {
+      const chapterPage = pages.findIndex((page) => page.kind === 'chapter' && page.chapter.id === initialChapterId);
+      if (chapterPage >= 0) return { started: true, pageIndex: chapterPage };
+    }
+    return { started: false, pageIndex: 0 };
+  }, [initialChapterId, initialSceneId, pages]);
+  const [started, setStarted] = useState(startAt.started);
+  const [pageIndex, setPageIndex] = useState(startAt.pageIndex);
   const [indexOpen, setIndexOpen] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [collageLightboxOpen, setCollageLightboxOpen] = useState(false);
@@ -929,6 +850,6 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
   </Box>;
 }
 
-export function StoryPlayer({ playback, present }: { playback: PlaybackStory; present: boolean }) {
-  return <BookPlayer playback={playback} present={present} />;
+export function StoryPlayer({ playback, present, initialSceneId, initialChapterId }: { playback: PlaybackStory; present: boolean; initialSceneId?: string; initialChapterId?: string }) {
+  return <BookPlayer playback={playback} present={present} initialSceneId={initialSceneId} initialChapterId={initialChapterId} />;
 }

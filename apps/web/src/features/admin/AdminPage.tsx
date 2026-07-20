@@ -42,6 +42,14 @@ function normalizeBlocksForLayout(layout: Scene['layout'], blocks: ContentBlock[
   return blocks.filter((block) => block.type === 'text');
 }
 
+function ensureCaptionText(source: Scene): Scene {
+  if (source.layout !== 'image-caption' || source.blocks.some((block) => block.type === 'text')) return source;
+  return {
+    ...source,
+    blocks: [...source.blocks, { id: crypto.randomUUID(), type: 'text', title: '', body: '', placement: 'bottom-left' }]
+  };
+}
+
 /** Alternate landscape and portrait so a mixed collage reads more evenly. */
 function arrangeCollageByOrientation(blocks: ContentBlock[], media: MediaAsset[]): ContentBlock[] {
   const images = blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image');
@@ -193,7 +201,13 @@ export function AdminPage() {
   if (!data || !storyId) return <Box sx={{ p: 4 }}>Caricamento dell'editor…</Box>;
   return <Box data-qa="story-editor" sx={{ height: '100vh', boxSizing: 'border-box', overflow: 'hidden', p: { xs: 1.5, md: 2 }, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 1.5 }}>
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}><Box><Typography variant="h2" sx={{ fontSize: '2.4rem' }}>{data.story.title}</Typography><Typography color="text.secondary">{data.hasUnpublishedChanges ? 'Modifiche non pubblicate' : data.publication ? `Pubblicato · versione ${data.publication.version}` : 'Bozza privata'} · {session.data.user.name}</Typography></Box><Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 48 }, '& .MuiChip-root': { height: 48, '& .MuiChip-label': { px: 2, fontSize: '1rem' } }, '& .MuiIconButton-root': { width: 48, height: 48 } }}><Chip label={data.hasUnpublishedChanges ? 'Da pubblicare' : data.publication ? 'Pubblicato' : 'Bozza'} color={data.hasUnpublishedChanges ? 'warning' : 'primary'} /><Button data-qa="open-gallery" startIcon={<PhotoLibraryRoundedIcon />} onClick={() => navigate('/admin/galleria')}>Galleria</Button><Button data-qa="preview-draft" startIcon={<PreviewRoundedIcon />} onClick={() => window.location.assign(`/admin/preview/${storyId}`)}>Anteprima</Button><Button data-qa="admin-settings" startIcon={<SettingsRoundedIcon />} onClick={() => setSettingsOpen(true)}>Impostazioni</Button><Button data-qa="publish-story" variant="contained" startIcon={<PublishRoundedIcon />} onClick={() => publish.mutate()} disabled={publish.isPending || !data.hasUnpublishedChanges}>Pubblica</Button><IconButton data-qa="admin-logout" aria-label="Esci" onClick={logout}><LogoutRoundedIcon /></IconButton></Stack></Stack>
+      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}><Box><Typography variant="h2" sx={{ fontSize: '2.4rem' }}>{data.story.title}</Typography><Typography color="text.secondary">{data.hasUnpublishedChanges ? 'Modifiche non pubblicate' : data.publication ? `Pubblicato · versione ${data.publication.version}` : 'Bozza privata'} · {session.data.user.name}</Typography></Box><Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 48 }, '& .MuiChip-root': { height: 48, '& .MuiChip-label': { px: 2, fontSize: '1rem' } }, '& .MuiIconButton-root': { width: 48, height: 48 } }}><Chip label={data.hasUnpublishedChanges ? 'Da pubblicare' : data.publication ? 'Pubblicato' : 'Bozza'} color={data.hasUnpublishedChanges ? 'warning' : 'primary'} /><Button data-qa="open-gallery" startIcon={<PhotoLibraryRoundedIcon />} onClick={() => navigate('/admin/galleria')}>Galleria</Button><Button data-qa="preview-draft" startIcon={<PreviewRoundedIcon />} onClick={() => {
+        const params = new URLSearchParams();
+        if (selectedChapter) params.set('chapter', selectedChapter);
+        if (selectedScene) params.set('scene', selectedScene);
+        const query = params.toString();
+        navigate(`/admin/preview/${storyId}${query ? `?${query}` : ''}`);
+      }}>Anteprima</Button><Button data-qa="admin-settings" startIcon={<SettingsRoundedIcon />} onClick={() => setSettingsOpen(true)}>Impostazioni</Button><Button data-qa="publish-story" variant="contained" startIcon={<PublishRoundedIcon />} onClick={() => publish.mutate()} disabled={publish.isPending || !data.hasUnpublishedChanges}>Pubblica</Button><IconButton data-qa="admin-logout" aria-label="Esci" onClick={logout}><LogoutRoundedIcon /></IconButton></Stack></Stack>
       {notice && <AutoDismissAlert severity="success" messageKey={notice} onDismiss={() => setNotice(undefined)} onClose={() => setNotice(undefined)}>{notice}</AutoDismissAlert>}
       {error && <AutoDismissAlert severity="error" messageKey={error} onDismiss={() => setError(undefined)} onClose={() => setError(undefined)}>{error}</AutoDismissAlert>}
       {data.issues.length > 0 && <AutoDismissAlert data-qa="publish-issues" severity="warning" messageKey={data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>{data.issues.length} problemi da correggere prima di pubblicare.</AutoDismissAlert>}
@@ -392,6 +406,11 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     }).catch((error) => { setSaveState('error'); onError(error); }); }, 550);
     return () => window.clearTimeout(timer.current);
   }, [draft, scene, persistScene, onError]);
+  useEffect(() => {
+    if (!draft || draft.layout !== 'image-caption') return;
+    if (draft.blocks.some((block) => block.type === 'text')) return;
+    setDraft((value) => value ? ensureCaptionText(value) : value);
+  }, [draft]);
   if (!scene || !draft) return <Paper data-qa="scene-editor-empty" sx={{ p: 4, minHeight: 0, overflow: 'auto' }}><Typography color="text.secondary">Seleziona o crea una scena.</Typography></Paper>;
   const addText = () => setDraft((value) => value ? { ...value, blocks: [...value.blocks, { id: crypto.randomUUID(), type: 'text', title: '', body: 'Un ricordo da scrivere.', placement: 'bottom-left' }] } : value);
   const addMedia = (mediaId: string) => {
@@ -400,7 +419,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     const kind = mediaKind(asset);
     if (draft.layout === 'fullscreen-video' && kind !== 'video') return;
     if (draft.layout !== 'fullscreen-video' && kind !== 'image') return;
-    setDraft((value) => value ? appendMediaBlock(value, mediaId, kind) : value);
+    setDraft((value) => value ? ensureCaptionText(appendMediaBlock(value, mediaId, kind)) : value);
   };
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])];
@@ -427,7 +446,8 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
   const changeLayout = (layout: Scene['layout']) => setDraft((value) => {
     if (!value) return value;
     const collageFormat = layout === 'photo-collage' ? resolveCollageFormat(value.collageFormat) : value.collageFormat;
-    return { ...value, layout, collageFormat, blocks: normalizeBlocksForLayout(layout, value.blocks, collageFormat) };
+    const next = { ...value, layout, collageFormat, blocks: normalizeBlocksForLayout(layout, value.blocks, collageFormat) };
+    return layout === 'image-caption' ? ensureCaptionText(next) : next;
   });
   const changeCollageFormat = (collageFormat: CollageFormat) => setDraft((value) => {
     if (!value) return value;
@@ -547,8 +567,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
 
 function BlockEditor({ block, onChange, onRemove, onMoveUp, onMoveDown }: { block: ContentBlock; onChange: (patch: Partial<ContentBlock>) => void; onRemove: () => void; onMoveUp?: () => void; onMoveDown?: () => void }) {
   const actions = <Stack direction="row"><IconButton size="small" aria-label="Sposta blocco su" disabled={!onMoveUp} onClick={onMoveUp}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton><IconButton size="small" aria-label="Sposta blocco giù" disabled={!onMoveDown} onClick={onMoveDown}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton><Button size="small" color="inherit" onClick={onRemove}>Rimuovi</Button></Stack>;
-  if (block.type === 'image') return <Paper data-qa="image-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Immagine selezionata</Typography>{actions}</Stack><TextField fullWidth size="small" label="Descrizione" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} /><Typography variant="caption">Punto focale orizzontale</Typography><Slider value={block.focalPoint.x * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, x: Number(value) / 100 } })} /><Typography variant="caption">Punto focale verticale</Typography><Slider value={block.focalPoint.y * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, y: Number(value) / 100 } })} /><Typography variant="caption" color="text.secondary">Il punto focale dice quale parte della foto deve restare visibile quando il layout la ritaglia. `50 / 50` tiene il centro; spostalo verso il soggetto se la scena è `fullscreen` o `copertina`.</Typography></Stack></Paper>;
+  if (block.type === 'image') return <Paper data-qa="image-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Immagine selezionata</Typography>{actions}</Stack><TextField fullWidth size="small" label="Descrizione accessibilità" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} helperText="Opzionale. L’annotazione visibile si scrive nel blocco Testo sotto." /><Typography variant="caption">Punto focale orizzontale</Typography><Slider value={block.focalPoint.x * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, x: Number(value) / 100 } })} /><Typography variant="caption">Punto focale verticale</Typography><Slider value={block.focalPoint.y * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, y: Number(value) / 100 } })} /><Typography variant="caption" color="text.secondary">Su «Foto e annotazione» la foto si vede intera a tutto schermo. Il punto focale serve quando un layout ritaglia (fullscreen / foto a pagina).</Typography></Stack></Paper>;
   if (block.type === 'video') return <Paper data-qa="video-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Video selezionato</Typography>{actions}</Stack><Box component="video" data-qa="video-block-preview" src={apiUrl(`/media/${block.mediaId}/file`)} controls playsInline muted sx={{ width: '100%', maxHeight: 280, borderRadius: 1, background: '#171315' }} /><TextField fullWidth size="small" label="Descrizione" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} /></Stack></Paper>;
-  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between"><Typography>Testo</Typography>{actions}</Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Annotazione" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} /></Paper>;
+  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between"><Typography>Annotazione</Typography>{actions}</Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Testo sull’immagine" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} helperText="Compare in basso sulla foto, senza bisogno di clic." /></Paper>;
 }
-
