@@ -18,6 +18,7 @@ type BookPage =
   | { kind: 'chapter'; chapter: ChapterGroup; chapterIndex: number }
   | { kind: 'scene'; chapter: ChapterGroup; chapterIndex: number; scene: PlaybackScene; sceneIndex: number }
   | { kind: 'closing' };
+type PlayerImage = { mediaId: string; alt: string; focalPoint: { x: number; y: number } };
 
 function imageBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image'); }
 function videoBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'video' }> => block.type === 'video'); }
@@ -45,7 +46,7 @@ function usePlayerImageVariant() {
 
 type ImageVariant = 'thumbnail' | 'medium' | 'large';
 
-function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined, variant: ImageVariant) {
+function imageSrc(block: PlayerImage | undefined, variant: ImageVariant) {
   return block ? apiUrl(`/media/${block.mediaId}/${variant}`) : undefined;
 }
 
@@ -54,11 +55,11 @@ function collageGridVariant(slotCount: number, playerVariant: 'medium' | 'large'
   return slotCount > 9 ? 'thumbnail' : playerVariant;
 }
 
-function imageObjectPosition(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
+function imageObjectPosition(block: PlayerImage | undefined) {
   return block ? `${block.focalPoint.x * 100}% ${block.focalPoint.y * 100}%` : 'center';
 }
 
-function SceneImage({ image, alt, overlay = false, kenBurnsMs }: { image?: Extract<ContentBlock, { type: 'image' }>; alt: string; overlay?: boolean; kenBurnsMs?: number }) {
+function SceneImage({ image, alt, overlay = false, kenBurnsMs }: { image?: PlayerImage; alt: string; overlay?: boolean; kenBurnsMs?: number }) {
   const variant = usePlayerImageVariant();
   const reducedMotion = useReducedMotion();
   const src = imageSrc(image, variant);
@@ -645,24 +646,10 @@ function ChapterOpener({ chapter, chapterIndex, onContinue }: { chapter: Chapter
   </Box>;
 }
 
-function coverImageBlock(playback: PlaybackStory) {
-  const coverScene = playback.scenes.find((scene) => scene.layout === 'cover');
-  const coverImage = coverScene ? imageBlocks(coverScene.blocks)[0] : undefined;
-  if (coverImage) return coverImage;
-  for (const scene of playback.scenes) {
-    const image = imageBlocks(scene.blocks)[0];
-    if (image) return image;
-  }
-  return undefined;
-}
-
 function CoverPage({ playback, onStart }: { playback: PlaybackStory; onStart: () => void }) {
   const reducedMotion = useReducedMotion();
-  const coverImage = useMemo(() => coverImageBlock(playback), [playback]);
-  const coverKenBurnsMs = useMemo(() => {
-    const coverScene = playback.scenes.find((scene) => scene.layout === 'cover');
-    return coverScene?.durationMs ?? 10000;
-  }, [playback.scenes]);
+  const coverImage = playback.story.coverImage ?? undefined;
+  const coverKenBurnsMs = playback.story.defaultSceneDurationMs;
   const [ctaReady, setCtaReady] = useState(() => reducedMotion === true);
 
   useEffect(() => {
@@ -709,24 +696,37 @@ function CoverPage({ playback, onStart }: { playback: PlaybackStory; onStart: ()
 
 function ClosingPage({ playback, onReread, onOpenIndex }: { playback: PlaybackStory; onReread: () => void; onOpenIndex: () => void }) {
   const reducedMotion = useReducedMotion();
-  const dedication = playback.story.dedication.trim() || playback.story.subtitle.trim() || 'Questa storia resta qui, per te.';
-  const closingDate = playback.publishedAt
-    ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(playback.publishedAt))
-    : undefined;
+  const dedication = (playback.story.dedication ?? '').trim() || (playback.story.subtitle ?? '').trim() || 'Questa storia resta qui, per te.';
 
-  return <Box data-qa="book-closing" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 3, md: 5 }, px: { xs: 3, md: 5 }, pb: contentBottomPad, overflow: 'hidden', background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
+  return <Box
+    data-qa="book-closing"
+    sx={{
+      minHeight: '100%',
+      height: '100%',
+      boxSizing: 'border-box',
+      display: 'grid',
+      alignContent: 'center',
+      justifyItems: 'center',
+      pt: { xs: 3, md: 5 },
+      px: { xs: 3, md: 5 },
+      pb: contentBottomPad,
+      overflowX: 'hidden',
+      overflowY: 'auto',
+      background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)'
+    }}
+  >
     <motion.div
       initial={reducedMotion ? false : { opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={reducedMotion ? { duration: 0 } : { duration: .85, ease: [0.22, 1, 0.36, 1] }}
       style={{ width: 'min(100%, 720px)' }}
     >
-      <Stack alignItems="center" spacing={3} textAlign="center" sx={{ px: { xs: 1, md: 3 } }}>
+      <Stack alignItems="center" spacing={3} textAlign="center" sx={{ px: { xs: 1, md: 3 }, py: { xs: 1, md: 0 } }}>
         <Typography sx={{ color: '#E1B4A2', letterSpacing: '.22em', fontSize: '.75rem', fontWeight: 700 }}>FINE</Typography>
-        <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '3.8rem', md: '6.2rem' }, lineHeight: .82, fontWeight: 600 }}>Per te</Typography>
+        <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '3.2rem', md: '5.4rem' }, lineHeight: .82, fontWeight: 600 }}>Per te</Typography>
         <Typography data-qa="book-closing-dedication" sx={{ maxWidth: 520, color: 'rgba(255,248,244,.82)', fontSize: { xs: '1.05rem', md: '1.28rem' }, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{dedication}</Typography>
         <Box sx={{ width: 48, height: 1, background: 'rgba(225,180,162,.55)' }} />
-        <Typography data-qa="book-closing-date" sx={{ color: 'rgba(255,248,244,.55)', letterSpacing: '.08em', fontSize: '.86rem' }}>{closingDate ?? playback.story.title}</Typography>
+        <Typography data-qa="book-closing-date" sx={{ color: 'rgba(255,248,244,.55)', letterSpacing: '.08em', fontSize: '.86rem' }}>22 luglio</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ pt: 1 }}>
           <Button data-qa="book-reread" onClick={onReread} variant="contained" sx={{ px: 3.5, py: 1.15, color: bookPaper, background: bookRose, '&:hover': { background: '#8F5665' } }}>Rileggi da capo</Button>
           <Button data-qa="book-closing-index" onClick={onOpenIndex} variant="outlined" sx={{ px: 3.5, py: 1.15, color: playerText, borderColor: 'rgba(255,248,244,.55)', '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>Indice</Button>

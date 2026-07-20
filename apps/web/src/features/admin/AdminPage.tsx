@@ -18,7 +18,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { COLLAGE_FORMAT_OPTIONS, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story } from '@capitolo30/shared';
+import { COLLAGE_FORMAT_OPTIONS, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story, type StoryCoverImage } from '@capitolo30/shared';
 import { ApiError, api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
 
@@ -155,7 +155,8 @@ export function AdminPage() {
   const onMediaDeleted = useCallback((id: string) => updateCache((value) => {
     const media = value.media.filter((asset) => asset.id !== id);
     const scenes = value.scenes.map((scene) => ({ ...scene, blocks: scene.blocks.filter((block) => !blockUsesMedia(block, id)) }));
-    return { ...value, media, scenes, issues: computeIssues(scenes, media), hasUnpublishedChanges: true };
+    const story = value.story.coverImage?.mediaId === id ? { ...value.story, coverImage: null } : value.story;
+    return { ...value, media, scenes, story, issues: computeIssues(scenes, media), hasUnpublishedChanges: true };
   }), [updateCache]);
 
   const createChapter = useMutation({ mutationFn: () => api<Chapter>(`/admin/stories/${storyId}/chapters`, { method: 'POST', body: JSON.stringify({ title: 'Nuovo capitolo', subtitle: '' }) }), onSuccess: async (chapter) => { await refresh(); setSelectedChapter(chapter.id); }, onError: fail });
@@ -199,10 +200,17 @@ export function AdminPage() {
     </Stack>
     <Box sx={{ minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '320px minmax(200px, .5fr) minmax(360px, 1.6fr)' }, gap: 2, alignItems: 'stretch' }}>
       <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Capitoli</Typography><IconButton data-qa="create-chapter" aria-label="Nuovo capitolo" onClick={() => createChapter.mutate()}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('chapters', event)}><SortableContext items={data.chapters.map((chapter) => chapter.id)} strategy={verticalListSortingStrategy}><List disablePadding>{data.chapters.map((chapter) => <SortableRow key={chapter.id} id={chapter.id}><ListItemButton selected={chapter.id === selectedChapter} onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }} sx={{ borderRadius: 2, mb: .5 }}><Stack width="100%"><Stack direction="row" justifyContent="space-between"><Typography fontWeight={700}>{chapter.title}</Typography><Stack direction="row"><IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton><IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack>{chapter.subtitle && <Typography variant="caption" color="text.secondary">{chapter.subtitle}</Typography>}</Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
-      <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
+      <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
       <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
     </Box>
-    <StorySettings open={settingsOpen} story={data.story} onClose={() => setSettingsOpen(false)} onSaved={(story) => updateCache((value) => ({ ...value, story, hasUnpublishedChanges: true }))} onError={fail} />
+    <StorySettings
+      open={settingsOpen}
+      story={data.story}
+      onClose={() => setSettingsOpen(false)}
+      onSaved={(story) => updateCache((value) => ({ ...value, story, hasUnpublishedChanges: true }))}
+      onMediaAdded={onMediaAdded}
+      onError={fail}
+    />
     <ChapterSettings chapter={editingChapter} onClose={() => setEditingChapter(undefined)} onSaved={(chapter) => updateCache((value) => ({ ...value, chapters: value.chapters.map((item) => item.id === chapter.id ? chapter : item), hasUnpublishedChanges: true }))} onError={fail} />
     <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)}><DialogTitle>Cancellare {deleteTarget?.label}?</DialogTitle><DialogContent><Typography>La modifica resta privata finché non pubblichi una nuova versione. Gli snapshot già pubblicati non vengono alterati.</Typography></DialogContent><DialogActions><Button onClick={() => setDeleteTarget(null)}>Annulla</Button><Button data-qa="confirm-delete" color="error" variant="contained" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget)}>Cancella</Button></DialogActions></Dialog>
   </Box>;
@@ -215,12 +223,118 @@ function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Cha
   return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="xs"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Sottotitolo" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
 }
 
-function StorySettings({ open, story, onClose, onSaved, onError }: { open: boolean; story: Story; onClose: () => void; onSaved: (story: Story) => void; onError: (error: unknown) => void }) {
-  const [draft, setDraft] = useState(story); const [pin, setPin] = useState('');
+function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }: {
+  open: boolean;
+  story: Story;
+  onClose: () => void;
+  onSaved: (story: Story) => void;
+  onMediaAdded: (asset: MediaAsset) => void;
+  onError: (error: unknown) => void;
+}) {
+  const [draft, setDraft] = useState(story);
+  const [pin, setPin] = useState('');
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   useEffect(() => setDraft(story), [story]);
-  const save = async () => { try { onSaved(await api<Story>(`/admin/stories/${story.id}`, { method: 'PATCH', body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle, dedication: draft.dedication, defaultSceneDurationMs: draft.defaultSceneDurationMs }) })); onClose(); } catch (error) { onError(error); } };
-  const savePin = async () => { try { await api(`/admin/stories/${story.id}/pin`, { method: 'PUT', body: JSON.stringify({ pin }) }); setPin(''); } catch (error) { onError(error); } };
-  return <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Impostazioni storia</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="story-title" label="Titolo" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="story-subtitle" label="Sottotitolo" value={draft.subtitle} onChange={(event) => setDraft({ ...draft, subtitle: event.target.value })} /><TextField data-qa="story-dedication" label="Dedica finale" value={draft.dedication} onChange={(event) => setDraft({ ...draft, dedication: event.target.value })} multiline minRows={3} helperText="Compare nella pagina di chiusura del player." /><TextField label="Durata predefinita (secondi)" type="number" value={draft.defaultSceneDurationMs / 1000} onChange={(event) => setDraft({ ...draft, defaultSceneDurationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 })} inputProps={{ min: 3, max: 300 }} /><Divider /><TextField data-qa="viewer-pin" label="Nuovo PIN viewer" type="password" value={pin} inputProps={{ inputMode: 'numeric', maxLength: 12 }} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 12))} helperText="Il PIN entra in vigore subito." /><Button data-qa="save-viewer-pin" disabled={pin.length < 6} onClick={savePin}>Aggiorna PIN</Button></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-story-settings" variant="contained" onClick={save}>Salva impostazioni</Button></DialogActions></Dialog>;
+
+  const setCoverImage = (coverImage: StoryCoverImage | null) => setDraft((value) => ({ ...value, coverImage }));
+  const updateCoverImage = (patch: Partial<StoryCoverImage>) => setDraft((value) => {
+    if (!value.coverImage) return value;
+    return { ...value, coverImage: { ...value.coverImage, ...patch } };
+  });
+
+  const uploadCover = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setIsUploadingCover(true);
+    try {
+      const form = new FormData();
+      form.set('storyId', story.id);
+      form.set('file', file);
+      const asset = await api<MediaAsset>('/admin/media', { method: 'POST', body: form });
+      onMediaAdded(asset);
+      setCoverImage({ mediaId: asset.id, alt: '', focalPoint: { x: 0.5, y: 0.5 } });
+    } catch (error) {
+      onError(error);
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
+  const save = async () => {
+    try {
+      onSaved(await api<Story>(`/admin/stories/${story.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: draft.title,
+          subtitle: draft.subtitle,
+          dedication: draft.dedication,
+          coverImage: draft.coverImage,
+          defaultSceneDurationMs: draft.defaultSceneDurationMs
+        })
+      }));
+      onClose();
+    } catch (error) {
+      onError(error);
+    }
+  };
+  const savePin = async () => {
+    try {
+      await api(`/admin/stories/${story.id}/pin`, { method: 'PUT', body: JSON.stringify({ pin }) });
+      setPin('');
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  return <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <DialogTitle>Impostazioni storia</DialogTitle>
+    <DialogContent>
+      <Stack spacing={2} sx={{ pt: 1 }}>
+        <TextField data-qa="story-title" label="Titolo" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+        <TextField data-qa="story-subtitle" label="Sottotitolo" value={draft.subtitle} onChange={(event) => setDraft({ ...draft, subtitle: event.target.value })} />
+        <TextField data-qa="story-dedication" label="Dedica finale" value={draft.dedication} onChange={(event) => setDraft({ ...draft, dedication: event.target.value })} multiline minRows={3} helperText="Compare nell’ultima pagina del player (dopo tutte le scene), non nella pagina “Apri il tuo regalo”." />
+        <Box data-qa="story-cover-image">
+          <Typography fontWeight={700} sx={{ mb: 1 }}>Foto apertura regalo</Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+            È l’immagine full-bleed della pagina “Apri il tuo regalo”. Si gestisce solo qui, non dalle scene.
+          </Typography>
+          {draft.coverImage ? (
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Stack spacing={1.5}>
+                <Box component="img" data-qa="story-cover-preview" src={apiUrl(`/media/${draft.coverImage.mediaId}/medium`)} alt="" sx={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 1, background: '#171315' }} />
+                <TextField fullWidth size="small" label="Descrizione" value={draft.coverImage.alt} onChange={(event) => updateCoverImage({ alt: event.target.value })} />
+                <Typography variant="caption">Punto focale orizzontale</Typography>
+                <Slider value={draft.coverImage.focalPoint.x * 100} onChange={(_, value) => updateCoverImage({ focalPoint: { ...draft.coverImage!.focalPoint, x: Number(value) / 100 } })} />
+                <Typography variant="caption">Punto focale verticale</Typography>
+                <Slider value={draft.coverImage.focalPoint.y * 100} onChange={(_, value) => updateCoverImage({ focalPoint: { ...draft.coverImage!.focalPoint, y: Number(value) / 100 } })} />
+                <Stack direction="row" spacing={1}>
+                  <Button data-qa="replace-story-cover" size="small" component="label" startIcon={<CloudUploadRoundedIcon />} disabled={isUploadingCover}>
+                    {isUploadingCover ? 'Caricamento…' : 'Sostituisci foto'}
+                    <input hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={uploadCover} />
+                  </Button>
+                  <Button data-qa="remove-story-cover" size="small" color="error" onClick={() => setCoverImage(null)}>Rimuovi</Button>
+                </Stack>
+              </Stack>
+            </Paper>
+          ) : (
+            <Button data-qa="upload-story-cover" variant="outlined" component="label" startIcon={<CloudUploadRoundedIcon />} disabled={isUploadingCover}>
+              {isUploadingCover ? 'Caricamento…' : 'Carica foto di apertura'}
+              <input hidden type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={uploadCover} />
+            </Button>
+          )}
+        </Box>
+        <TextField label="Durata predefinita (secondi)" type="number" value={draft.defaultSceneDurationMs / 1000} onChange={(event) => setDraft({ ...draft, defaultSceneDurationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 })} inputProps={{ min: 3, max: 300 }} />
+        <Divider />
+        <TextField data-qa="viewer-pin" label="Nuovo PIN viewer" type="password" value={pin} inputProps={{ inputMode: 'numeric', maxLength: 12 }} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 12))} helperText="Il PIN entra in vigore subito." />
+        <Button data-qa="save-viewer-pin" disabled={pin.length < 6} onClick={savePin}>Aggiorna PIN</Button>
+      </Stack>
+    </DialogContent>
+    <DialogActions>
+      <Button onClick={onClose}>Annulla</Button>
+      <Button data-qa="save-story-settings" variant="contained" onClick={save}>Salva impostazioni</Button>
+    </DialogActions>
+  </Dialog>;
 }
 
 function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, onMediaAdded, onMediaDeleted, onDuplicate, onError }: { deletedSceneId?: string; scene?: Scene; media: MediaAsset[]; storyId: string; issues: PublishIssue[]; onSaved: (scene: Scene) => void; onMediaAdded: (asset: MediaAsset) => void; onMediaDeleted: (id: string) => void; onDuplicate: () => void; onError: (error: unknown) => void }) {
@@ -361,7 +475,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
       </Stack>
       {sceneIssues.map((issue) => <AutoDismissAlert key={issue.code} severity="warning" messageKey={`${issue.sceneId ?? scene.id}:${issue.code}:${issue.message}`}>Questa scena {issue.message}.</AutoDismissAlert>)}
       <TextField select data-qa="scene-layout" label="Layout" value={draft.layout} onChange={(event) => changeLayout(event.target.value as Scene['layout'])} SelectProps={{ native: true }}>
-        <option value="cover">Copertina</option>
+        <option value="cover">Foto a pagina (testo al centro)</option>
         <option value="fullscreen-image">Foto fullscreen</option>
         <option value="fullscreen-video">Video fullscreen</option>
         <option value="image-caption">Foto e annotazione</option>

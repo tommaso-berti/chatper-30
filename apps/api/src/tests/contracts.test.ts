@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentBlockSchema, unlockRequestSchema, validatePublication } from '@capitolo30/shared';
+import { contentBlockSchema, storyCoverImageSchema, unlockRequestSchema, updateStorySchema, validatePublication } from '@capitolo30/shared';
 
 describe('viewer and scene contracts', () => {
   it('accepts a valid six digit viewer PIN and story slug', () => {
@@ -12,6 +12,16 @@ describe('viewer and scene contracts', () => {
 
   it('keeps image focal points inside the normalized viewport', () => {
     expect(() => contentBlockSchema.parse({ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: 1.1, y: 0.5 } })).toThrow();
+  });
+
+  it('accepts a story cover image and allows clearing it', () => {
+    expect(storyCoverImageSchema.parse({ mediaId: 'media-cover', alt: 'Regalo', focalPoint: { x: 0.4, y: 0.6 } })).toEqual({
+      mediaId: 'media-cover',
+      alt: 'Regalo',
+      focalPoint: { x: 0.4, y: 0.6 }
+    });
+    expect(updateStorySchema.parse({ coverImage: null })).toEqual({ coverImage: null });
+    expect(() => updateStorySchema.parse({ coverImage: { mediaId: '', alt: '' } })).toThrow();
   });
 
   it('requires useful blocks for every visible layout before publication', () => {

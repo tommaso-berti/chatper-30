@@ -57,8 +57,15 @@ async function composePublication(story: DbStory) {
   const visibleChapterIds = new Set(visibleScenes.map((scene) => scene.chapterId));
   const chapters = allChapters.filter((chapter) => visibleChapterIds.has(chapter._id)).map(toChapter);
   const issues: PublishIssue[] = validatePublication(visibleScenes);
-  const mediaIds = [...new Set(visibleScenes.flatMap((scene) => scene.blocks.flatMap((block) => block.type === 'image' || block.type === 'video' ? [block.mediaId] : [])))];
+  const coverMediaId = story.coverImage?.mediaId;
+  const mediaIds = [...new Set([
+    ...(coverMediaId ? [coverMediaId] : []),
+    ...visibleScenes.flatMap((scene) => scene.blocks.flatMap((block) => block.type === 'image' || block.type === 'video' ? [block.mediaId] : []))
+  ])];
   const availableMedia = new Set(media.map((asset) => asset._id));
+  if (coverMediaId && !availableMedia.has(coverMediaId)) {
+    issues.push({ code: 'INVALID_COVER_MEDIA', message: 'La foto di apertura del regalo non è disponibile per questa storia.' });
+  }
   for (const scene of visibleScenes) for (const block of scene.blocks) {
     if ((block.type === 'image' || block.type === 'video') && !availableMedia.has(block.mediaId)) {
       issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: block.type === 'video' ? 'contiene un video non disponibile per questa storia' : 'contiene una foto non disponibile per questa storia' });
@@ -71,6 +78,7 @@ async function composePublication(story: DbStory) {
       title: story.title,
       subtitle: story.subtitle,
       dedication: story.dedication ?? '',
+      coverImage: story.coverImage ?? null,
       defaultSceneDurationMs: story.defaultSceneDurationMs
     },
     publishedAt: story.publishedAt?.toISOString() ?? null,
@@ -126,6 +134,12 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const id = (request.params as { id: string }).id;
     await findStory(id);
     const input = updateStorySchema.parse(request.body);
+    if (input.coverImage) {
+      const coverMedia = await getDb().collection<DbMedia>('media_assets').findOne({ _id: input.coverImage.mediaId, storyId: id, deletedAt: null });
+      if (!coverMedia || (coverMedia.kind ?? (coverMedia.mimeType.startsWith('video/') ? 'video' : 'image')) !== 'image') {
+        throw failure('INVALID_COVER_MEDIA', 400);
+      }
+    }
     await getDb().collection<DbStory>('stories').updateOne({ _id: id }, { $set: { ...input, status: 'draft', updatedAt: now() } });
     return toStory(await findStory(id));
   });
@@ -234,19 +248,21 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const storyId = (part.fields.storyId as { value?: unknown } | undefined)?.value as string | undefined;
     const sceneId = (part.fields.sceneId as { value?: unknown } | undefined)?.value as string | undefined;
     if (!storyId) return reply.code(400).send({ code: 'STORY_REQUIRED' });
-    if (!sceneId) return reply.code(400).send({ code: 'SCENE_REQUIRED' });
     await findStory(storyId);
-    const scene = await findScene(sceneId);
-    const chapter = await findChapter(scene.chapterId);
-    if (chapter.storyId !== storyId) throw failure('SCENE_STORY_MISMATCH', 400);
+    if (sceneId) {
+      const scene = await findScene(sceneId);
+      const chapter = await findChapter(scene.chapterId);
+      if (chapter.storyId !== storyId) throw failure('SCENE_STORY_MISMATCH', 400);
+    }
     const buffer = await part.toBuffer();
     const generated = isVideoMime(part.mimetype)
       ? await storeVideoAsset(buffer, part.mimetype, part.filename)
       : await createImageVariants(buffer, part.mimetype, part.filename);
+    if (!sceneId && generated.kind === 'video') return reply.code(400).send({ code: 'STORY_COVER_IMAGE_REQUIRED' });
     const media: DbMedia = {
       _id: generated.id,
       storyId,
-      sceneId,
+      sceneId: sceneId ?? null,
       kind: generated.kind,
       originalFilename: generated.originalFilename,
       mimeType: part.mimetype,
@@ -263,14 +279,18 @@ export async function registerAdminRoutes(app: FastifyInstance) {
   app.delete('/admin/media/:id', async (request) => {
     const media = await getDb().collection<DbMedia>('media_assets').findOne({ _id: (request.params as { id: string }).id });
     if (!media) throw failure('MEDIA_NOT_FOUND', 404);
-    const [publication, chapters] = await Promise.all([
+    const [publication, chapters, story] = await Promise.all([
       getDb().collection<DbPublication>('story_publications').findOne({ storyId: media.storyId, mediaIds: media._id }),
-      getDb().collection<DbChapter>('chapters').find({ storyId: media.storyId }, { projection: { _id: 1 } }).toArray()
+      getDb().collection<DbChapter>('chapters').find({ storyId: media.storyId }, { projection: { _id: 1 } }).toArray(),
+      getDb().collection<DbStory>('stories').findOne({ _id: media.storyId })
     ]);
     const chapterIds = chapters.map((chapter) => chapter._id);
     const removedFromScenes = chapterIds.length
       ? (await getDb().collection<DbScene>('scenes').updateMany({ chapterId: { $in: chapterIds } }, { $pull: { blocks: { mediaId: media._id } } })).modifiedCount
       : 0;
+    if (story?.coverImage?.mediaId === media._id) {
+      await getDb().collection<DbStory>('stories').updateOne({ _id: media.storyId }, { $set: { coverImage: null } });
+    }
     await touchStory(media.storyId);
     if (publication) {
       await getDb().collection<DbMedia>('media_assets').updateOne({ _id: media._id }, { $set: { deletedAt: now() } });

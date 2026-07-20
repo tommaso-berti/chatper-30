@@ -36,7 +36,8 @@ export function AdminGalleryPage() {
         if (!old) return old;
         const media = old.media.filter((asset) => asset.id !== id);
         const scenes = old.scenes.map((scene) => ({ ...scene, blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || block.mediaId !== id) }));
-        return { ...old, media, scenes, hasUnpublishedChanges: true };
+        const story = old.story.coverImage?.mediaId === id ? { ...old.story, coverImage: null } : old.story;
+        return { ...old, media, scenes, story, hasUnpublishedChanges: true };
       });
       await queryClient.invalidateQueries({ queryKey: ['editor', storyId] });
     },
@@ -132,7 +133,7 @@ export function AdminGalleryPage() {
         ))}
         {sections.orphans.length > 0 && (
           <Stack data-qa="gallery-orphans" spacing={2}>
-            <Typography fontWeight={700} sx={{ fontSize: '1.25rem' }}>Senza scena</Typography>
+            <Typography fontWeight={700} sx={{ fontSize: '1.25rem' }}>Apertura regalo e senza scena</Typography>
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))', gap: 1.25 }}>
                 {sections.orphans.map((asset) => (

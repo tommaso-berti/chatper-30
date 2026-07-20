@@ -61,12 +61,18 @@ export const chapterSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string()
 });
+export const storyCoverImageSchema = z.object({
+  mediaId: z.string().min(1),
+  alt: z.string().max(240).default(''),
+  focalPoint: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).default({ x: 0.5, y: 0.5 })
+});
 export const storySchema = z.object({
   id: z.string(),
   slug: z.string().regex(/^[a-z0-9-]+$/),
   title: z.string().min(1).max(100),
   subtitle: z.string().max(240).default(''),
   dedication: z.string().max(600).default(''),
+  coverImage: storyCoverImageSchema.nullable().default(null),
   status: storyStatusSchema,
   defaultSceneDurationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).default(10000),
   createdAt: z.string(),
@@ -86,7 +92,7 @@ export const mediaAssetSchema = z.object({
 
 export const playbackStorySchema = z.object({
   version: z.number().int().positive(),
-  story: storySchema.pick({ slug: true, title: true, subtitle: true, dedication: true, defaultSceneDurationMs: true }),
+  story: storySchema.pick({ slug: true, title: true, subtitle: true, dedication: true, coverImage: true, defaultSceneDurationMs: true }),
   publishedAt: z.string().nullable().optional(),
   chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, order: true })),
   scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, collageFormat: true, blocks: true, durationMs: true }))
@@ -99,6 +105,7 @@ export const updateStorySchema = z.object({
   title: z.string().min(1).max(100).optional(),
   subtitle: z.string().max(240).optional(),
   dedication: z.string().max(600).optional(),
+  coverImage: storyCoverImageSchema.nullable().optional(),
   defaultSceneDurationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).optional()
 }).strict();
 export const updatePinSchema = z.object({ pin: z.string().regex(/^\d{6,12}$/) }).strict();
@@ -120,6 +127,7 @@ export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
 export const publishIssueSchema = z.object({ sceneId: z.string().optional(), code: z.string(), message: z.string() });
 export type PublishIssue = z.infer<typeof publishIssueSchema>;
 export type Story = z.infer<typeof storySchema>;
+export type StoryCoverImage = z.infer<typeof storyCoverImageSchema>;
 export type Chapter = z.infer<typeof chapterSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
 export type SceneLayout = z.infer<typeof sceneLayoutSchema>;

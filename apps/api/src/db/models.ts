@@ -1,4 +1,4 @@
-import type { CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout } from '@capitolo30/shared';
+import type { CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout, StoryCoverImage } from '@capitolo30/shared';
 
 export type DbStory = {
   _id: string;
@@ -6,6 +6,7 @@ export type DbStory = {
   title: string;
   subtitle: string;
   dedication: string;
+  coverImage?: StoryCoverImage | null;
   status: 'draft' | 'published';
   defaultSceneDurationMs: number;
   pinHash: string;
