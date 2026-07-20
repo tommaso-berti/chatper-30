@@ -17,11 +17,13 @@ describe('viewer and scene contracts', () => {
   it('requires useful blocks for every visible layout before publication', () => {
     expect(validatePublication([{ id: 'scene-1', isHidden: false, layout: 'split-images', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }] }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-2', isHidden: false, layout: 'image-caption', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }, { id: 'text-1', type: 'text', body: 'Ciao', placement: 'bottom-left' }] }])).toEqual([]);
-    const collageBlocks = Array.from({ length: 9 }, (_, index) => ({ id: `image-${index}`, type: 'image' as const, mediaId: `media-${index}`, alt: '', focalPoint: { x: .5, y: .5 } }));
+    const collageBlocks = Array.from({ length: 25 }, (_, index) => ({ id: `image-${index}`, type: 'image' as const, mediaId: `media-${index}`, alt: '', focalPoint: { x: .5, y: .5 } }));
     expect(validatePublication([{ id: 'scene-3', isHidden: false, layout: 'photo-collage', blocks: collageBlocks.slice(0, 8) }])).toHaveLength(1);
-    expect(validatePublication([{ id: 'scene-4', isHidden: false, layout: 'photo-collage', blocks: collageBlocks }])).toEqual([]);
+    expect(validatePublication([{ id: 'scene-4', isHidden: false, layout: 'photo-collage', blocks: collageBlocks.slice(0, 9) }])).toEqual([]);
     expect(validatePublication([{ id: 'scene-5', isHidden: false, layout: 'photo-collage', collageFormat: '2x2', blocks: collageBlocks.slice(0, 4) }])).toEqual([]);
     expect(validatePublication([{ id: 'scene-6', isHidden: false, layout: 'photo-collage', collageFormat: '3x2', blocks: collageBlocks.slice(0, 5) }])).toHaveLength(1);
+    expect(validatePublication([{ id: 'scene-5x5', isHidden: false, layout: 'photo-collage', collageFormat: '5x5', blocks: collageBlocks }])).toEqual([]);
+    expect(validatePublication([{ id: 'scene-5x5-short', isHidden: false, layout: 'photo-collage', collageFormat: '5x5', blocks: collageBlocks.slice(0, 24) }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-7', isHidden: false, layout: 'fullscreen-video', blocks: [] }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-8', isHidden: false, layout: 'fullscreen-video', blocks: [{ id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' }] }])).toEqual([]);
   });

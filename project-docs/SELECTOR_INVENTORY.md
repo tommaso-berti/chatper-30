@@ -11,7 +11,7 @@
 | player | `book-cover` / `book-open-gift` | Copertina e apertura del regalo |
 | player | `book-closing` / `book-reread` / `book-closing-index` | Pagina finale, rileggi e indice |
 | player | `book-chapter-opener` / `book-chapter-continue` | Apertura e avvio di un capitolo |
-| player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage 3×3: hover zoom desktop, lightbox tap mobile |
+| player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
 | player | `book-video-page` / `book-video` | Scena video fullscreen e elemento `<video>` |
 | player | `book-index-toggle` / `book-index` | Indice discreto dei capitoli |
 | player | `book-progress-chapter` / `book-progress-pages` | Avanzamento del percorso guidato |

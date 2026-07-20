@@ -43,8 +43,15 @@ function usePlayerImageVariant() {
   return variant;
 }
 
-function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined, variant: 'medium' | 'large') {
+type ImageVariant = 'thumbnail' | 'medium' | 'large';
+
+function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined, variant: ImageVariant) {
   return block ? apiUrl(`/media/${block.mediaId}/${variant}`) : undefined;
+}
+
+/** Dense grids stay sharp enough with 480px thumbs; full-size only for lightbox. */
+function collageGridVariant(slotCount: number, playerVariant: 'medium' | 'large'): ImageVariant {
+  return slotCount > 9 ? 'thumbnail' : playerVariant;
 }
 
 function imageObjectPosition(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
@@ -265,18 +272,22 @@ function CollageCell({
   src,
   fineHover,
   reducedMotion,
+  dense,
   onOpen
 }: {
   image: Extract<ContentBlock, { type: 'image' }>;
   src?: string;
   fineHover: boolean;
   reducedMotion: boolean | null;
+  dense: boolean;
   onOpen: () => void;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [isPortrait, setIsPortrait] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const objectPosition = imageObjectPosition(image);
+  const useContain = !dense && isPortrait;
+  const hoverScale = dense ? 1.12 : 1.22;
 
   useEffect(() => {
     setLoaded(false);
@@ -298,7 +309,7 @@ function CollageCell({
     data-qa="book-collage-cell"
     aria-label={image.alt || 'Ingrandisci foto'}
     onClick={() => {
-      if (fineHover) return;
+      if (fineHover && !dense) return;
       onOpen();
     }}
     sx={{
@@ -310,13 +321,13 @@ function CollageCell({
       appearance: 'none',
       WebkitAppearance: 'none',
       overflow: 'hidden',
-      cursor: fineHover ? 'default' : 'pointer',
+      cursor: fineHover && !dense ? 'default' : 'pointer',
       background: '#2B1F24',
-      borderRadius: { xs: .75, md: 1 },
+      borderRadius: dense ? { xs: .4, md: .75 } : { xs: .75, md: 1 },
       transition: reducedMotion ? 'none' : 'transform .38s cubic-bezier(.22,1,.36,1), box-shadow .38s ease, z-index 0s',
       '@media (hover: hover) and (pointer: fine)': reducedMotion ? {} : {
         '&:hover': {
-          transform: 'scale(1.22)',
+          transform: `scale(${hoverScale})`,
           zIndex: 3,
           boxShadow: '0 18px 48px rgba(0,0,0,.55)'
         }
@@ -325,7 +336,7 @@ function CollageCell({
     }}
   >
     {src && <>
-      <Box
+      {!dense && <Box
         aria-hidden
         sx={{
           position: 'absolute',
@@ -338,13 +349,15 @@ function CollageCell({
           opacity: loaded && isPortrait ? 0.88 : 0,
           transition: 'opacity .4s ease'
         }}
-      />
+      />}
       <Box
         component="img"
         ref={imgRef}
         src={src}
         alt={image.alt}
         draggable={false}
+        decoding="async"
+        loading="eager"
         onLoad={(event) => {
           const { naturalWidth, naturalHeight } = event.currentTarget;
           setIsPortrait(naturalHeight > naturalWidth * 1.05);
@@ -355,7 +368,7 @@ function CollageCell({
           zIndex: 1,
           width: '100%',
           height: '100%',
-          objectFit: isPortrait ? 'contain' : 'cover',
+          objectFit: useContain ? 'contain' : 'cover',
           objectPosition,
           display: 'block',
           pointerEvents: 'none',
@@ -371,13 +384,15 @@ function CollageScene({ scene, onLightboxChange }: { scene: PlaybackScene; onLig
   const format = resolveCollageFormat(scene.collageFormat);
   const { columns, rows } = collageGrid(format);
   const slotCount = collageSlotCount(format);
+  const dense = slotCount > 9;
   const images = imageBlocks(scene.blocks).slice(0, slotCount);
-  const variant = usePlayerImageVariant();
+  const playerVariant = usePlayerImageVariant();
+  const gridVariant = collageGridVariant(slotCount, playerVariant);
   const reducedMotion = useReducedMotion();
   const fineHover = useFineHover();
   const [lightboxId, setLightboxId] = useState<string>();
   const lightboxImage = images.find((image) => image.id === lightboxId);
-  const lightboxSrc = imageSrc(lightboxImage, variant);
+  const lightboxSrc = imageSrc(lightboxImage, playerVariant);
   const gridAspect = `${columns} / ${rows}`;
 
   const closeLightbox = useCallback(() => setLightboxId(undefined), []);
@@ -399,7 +414,7 @@ function CollageScene({ scene, onLightboxChange }: { scene: PlaybackScene; onLig
         display: 'grid',
         placeItems: 'center',
         pt: { xs: 'calc(72px + env(safe-area-inset-top, 0px))', md: 'calc(88px + env(safe-area-inset-top, 0px))' },
-        px: { xs: 1.25, md: 3 },
+        px: { xs: dense ? 1 : 1.25, md: dense ? 2 : 3 },
         pb: contentBottomPad,
         background: 'radial-gradient(circle at 50% 20%, #3A262E, #171315 68%)',
         overflow: 'hidden',
@@ -418,20 +433,20 @@ function CollageScene({ scene, onLightboxChange }: { scene: PlaybackScene; onLig
             xs: rows >= columns
               ? `min(100%, calc((${collageAvailableHeight.xs}) * ${columns} / ${rows}))`
               : '100%',
-            md: `min(100%, 920px, calc((${collageAvailableHeight.md}) * ${columns} / ${rows}))`
+            md: `min(100%, ${dense ? 980 : 920}px, calc((${collageAvailableHeight.md}) * ${columns} / ${rows}))`
           },
           aspectRatio: gridAspect,
           maxHeight: { xs: collageAvailableHeight.xs, md: collageAvailableHeight.md },
           display: 'grid',
           gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-          gap: { xs: .5, md: 1.25 },
+          gap: dense ? { xs: .35, md: .65 } : { xs: .5, md: 1.25 },
           position: 'relative',
           overflow: 'visible',
           '@media (max-height: 500px)': {
             width: `min(100%, calc((100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * ${columns} / ${rows}))`,
             maxHeight: 'calc(100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
-            gap: .4
+            gap: dense ? .25 : .4
           }
         }}
       >
@@ -439,9 +454,10 @@ function CollageScene({ scene, onLightboxChange }: { scene: PlaybackScene; onLig
           <CollageCell
             key={image.id}
             image={image}
-            src={imageSrc(image, variant)}
+            src={imageSrc(image, gridVariant)}
             fineHover={fineHover}
             reducedMotion={reducedMotion}
+            dense={dense}
             onOpen={() => setLightboxId(image.id)}
           />
         ))}
@@ -782,23 +798,26 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     return () => window.clearTimeout(timer);
   }, [autoplay, change, collageLightboxOpen, current, pageIndex, pages.length, present, started]);
   useEffect(() => {
-    const variant = window.matchMedia(mobileImageQuery).matches ? 'medium' : 'large';
+    const playerVariant = window.matchMedia(mobileImageQuery).matches ? 'medium' : 'large';
     const urls = new Set<string>();
-    const addSceneImages = (scene: PlaybackScene, limit?: number) => {
+    const addSceneImages = (scene: PlaybackScene, limit?: number, variant: ImageVariant = playerVariant) => {
       const blocks = imageBlocks(scene.blocks);
       const selected = limit === undefined ? blocks : blocks.slice(0, limit);
       for (const block of selected) urls.add(apiUrl(`/media/${block.mediaId}/${variant}`));
     };
 
     if (started && current?.kind === 'scene' && current.scene.layout === 'photo-collage') {
-      addSceneImages(current.scene, collageSlotCount(resolveCollageFormat(current.scene.collageFormat)));
+      const slots = collageSlotCount(resolveCollageFormat(current.scene.collageFormat));
+      addSceneImages(current.scene, slots, collageGridVariant(slots, playerVariant));
     }
 
     const startFrom = started ? pageIndex + 1 : 0;
     for (const page of pages.slice(startFrom)) {
       if (page.kind !== 'scene') continue;
-      if (page.scene.layout === 'photo-collage') addSceneImages(page.scene, collageSlotCount(resolveCollageFormat(page.scene.collageFormat)));
-      else addSceneImages(page.scene, 2);
+      if (page.scene.layout === 'photo-collage') {
+        const slots = collageSlotCount(resolveCollageFormat(page.scene.collageFormat));
+        addSceneImages(page.scene, slots, collageGridVariant(slots, playerVariant));
+      } else addSceneImages(page.scene, 2);
       break;
     }
 

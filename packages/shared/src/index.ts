@@ -2,10 +2,10 @@ import { z } from 'zod';
 
 export const storyStatusSchema = z.enum(['draft', 'published']);
 export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'fullscreen-video', 'image-caption', 'split-images', 'photo-collage', 'text-letter']);
-export const collageFormatSchema = z.enum(['2x2', '2x3', '3x2', '3x3', '4x2']);
+export const collageFormatSchema = z.enum(['2x2', '2x3', '3x2', '3x3', '4x2', '5x5']);
 export const mediaVariantSchema = z.enum(['thumbnail', 'medium', 'large']);
 export const mediaKindSchema = z.enum(['image', 'video']);
-export const MAX_SCENE_BLOCKS = 9;
+export const MAX_SCENE_BLOCKS = 25;
 export const MIN_SCENE_DURATION_MS = 3000;
 export const MAX_SCENE_DURATION_MS = 300000;
 export const DEFAULT_COLLAGE_FORMAT = '3x3' as const satisfies z.infer<typeof collageFormatSchema>;
@@ -14,7 +14,8 @@ export const COLLAGE_FORMAT_OPTIONS = [
   { value: '2x3', label: '2×3 · 6 foto', columns: 2, rows: 3 },
   { value: '3x2', label: '3×2 · 6 foto', columns: 3, rows: 2 },
   { value: '3x3', label: '3×3 · 9 foto', columns: 3, rows: 3 },
-  { value: '4x2', label: '4×2 · 8 foto', columns: 4, rows: 2 }
+  { value: '4x2', label: '4×2 · 8 foto', columns: 4, rows: 2 },
+  { value: '5x5', label: '5×5 · 25 foto', columns: 5, rows: 5 }
 ] as const;
 
 export const imageBlockSchema = z.object({
