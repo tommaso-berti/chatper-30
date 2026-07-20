@@ -15,7 +15,8 @@ type PlaybackScene = PlaybackStory['scenes'][number];
 type ChapterGroup = PlaybackStory['chapters'][number] & { scenes: Array<{ scene: PlaybackScene; sceneIndex: number }> };
 type BookPage =
   | { kind: 'chapter'; chapter: ChapterGroup; chapterIndex: number }
-  | { kind: 'scene'; chapter: ChapterGroup; chapterIndex: number; scene: PlaybackScene; sceneIndex: number };
+  | { kind: 'scene'; chapter: ChapterGroup; chapterIndex: number; scene: PlaybackScene; sceneIndex: number }
+  | { kind: 'closing' };
 
 function imageBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image'); }
 function textBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text'); }
@@ -24,21 +25,56 @@ const bookInk = '#2B1F24';
 const bookPaper = '#FFF8F4';
 const bookRose = '#A96B78';
 const playerText = '#FFF8F4';
+const mobileImageQuery = '(max-width: 767.98px)';
 
-function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
-  return block ? apiUrl(`/media/${block.mediaId}/large`) : undefined;
+function usePlayerImageVariant() {
+  const [variant, setVariant] = useState<'medium' | 'large'>(() =>
+    typeof window !== 'undefined' && window.matchMedia(mobileImageQuery).matches ? 'medium' : 'large'
+  );
+  useEffect(() => {
+    const media = window.matchMedia(mobileImageQuery);
+    const sync = () => setVariant(media.matches ? 'medium' : 'large');
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return variant;
+}
+
+function imageSrc(block: Extract<ContentBlock, { type: 'image' }> | undefined, variant: 'medium' | 'large') {
+  return block ? apiUrl(`/media/${block.mediaId}/${variant}`) : undefined;
 }
 
 function imageObjectPosition(block: Extract<ContentBlock, { type: 'image' }> | undefined) {
   return block ? `${block.focalPoint.x * 100}% ${block.focalPoint.y * 100}%` : 'center';
 }
 
-function SceneImage({ image, alt, overlay = false }: { image?: Extract<ContentBlock, { type: 'image' }>; alt: string; overlay?: boolean }) {
-  const src = imageSrc(image);
+function SceneImage({ image, alt, overlay = false, kenBurnsMs }: { image?: Extract<ContentBlock, { type: 'image' }>; alt: string; overlay?: boolean; kenBurnsMs?: number }) {
+  const variant = usePlayerImageVariant();
+  const reducedMotion = useReducedMotion();
+  const src = imageSrc(image, variant);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const [isPortrait, setIsPortrait] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setLoaded(false);
+    setIsPortrait(false);
+  }, [src]);
+
+  useEffect(() => {
+    const element = imgRef.current;
+    if (!element || !src) return;
+    if (element.complete && element.naturalWidth > 0) {
+      setIsPortrait(element.naturalHeight > element.naturalWidth);
+      setLoaded(true);
+    }
+  }, [src]);
+
   if (!image || !src) return null;
   const objectPosition = imageObjectPosition(image);
   const useContainedLayout = isPortrait;
+  const kenBurns = Boolean(kenBurnsMs && kenBurnsMs > 0 && !reducedMotion);
 
   return <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
     <Box
@@ -51,7 +87,8 @@ function SceneImage({ image, alt, overlay = false }: { image?: Extract<ContentBl
         backgroundPosition: objectPosition,
         filter: 'blur(28px)',
         transform: 'scale(1.08)',
-        opacity: useContainedLayout ? 0.92 : 0.42
+        opacity: loaded ? (useContainedLayout ? 0.92 : 0.42) : 0,
+        transition: 'opacity .45s ease'
       }}
     />
     <Box
@@ -66,11 +103,13 @@ function SceneImage({ image, alt, overlay = false }: { image?: Extract<ContentBl
     />
     <Box
       component="img"
+      ref={imgRef}
       src={src}
       alt={alt}
       onLoad={(event) => {
         const { naturalWidth, naturalHeight } = event.currentTarget;
         setIsPortrait(naturalHeight > naturalWidth);
+        setLoaded(true);
       }}
       sx={{
         position: 'relative',
@@ -79,7 +118,18 @@ function SceneImage({ image, alt, overlay = false }: { image?: Extract<ContentBl
         height: '100%',
         objectFit: useContainedLayout ? 'contain' : 'cover',
         objectPosition,
-        p: useContainedLayout ? { xs: 1, md: 2 } : 0
+        p: useContainedLayout ? { xs: 1, md: 2 } : 0,
+        opacity: loaded ? 1 : 0,
+        transition: 'opacity .45s ease',
+        transformOrigin: objectPosition,
+        ...(kenBurns ? {
+          animation: `ken-burns ${kenBurnsMs}ms ease-out forwards`,
+          '@keyframes ken-burns': {
+            from: { transform: 'scale(1)' },
+            to: { transform: 'scale(1.06)' }
+          },
+          '@media (prefers-reduced-motion: reduce)': { animation: 'none' }
+        } : {})
       }}
     />
     {overlay && <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(14,10,12,.12), rgba(14,10,12,.42))', pointerEvents: 'none', zIndex: 2 }} />}
@@ -158,8 +208,11 @@ function ImageAnnotationDialog({ open, onClose, scene }: { open: boolean; onClos
   </Dialog>;
 }
 
+const contentBottomPad = { xs: 'calc(112px + env(safe-area-inset-bottom, 0px))', md: 'calc(120px + env(safe-area-inset-bottom, 0px))' } as const;
+const annotationHintKey = 'capitolo30.annotation-hint-seen';
+
 const letterPaperSx = {
-  maxHeight: 'calc(100dvh - 128px)',
+  maxHeight: 'calc(100dvh - 168px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
   overflowY: 'auto',
   p: { xs: '42px 28px 34px', md: '54px 64px 48px' },
   color: bookInk,
@@ -173,7 +226,7 @@ const letterPaperSx = {
 
 function LetterScene({ scene }: { scene: PlaybackScene }) {
   const reducedMotion = useReducedMotion();
-  return <Box data-qa="book-letter-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: { xs: 2, md: 5 }, overflow: 'hidden', background: 'radial-gradient(circle at 50% 18%, #4A303A, #171315 70%)' }}>
+  return <Box data-qa="book-letter-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 2, md: 5 }, px: { xs: 2, md: 5 }, pb: contentBottomPad, overflow: 'hidden', background: 'radial-gradient(circle at 50% 18%, #4A303A, #171315 70%)' }}>
     <motion.div
       initial={reducedMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -191,11 +244,20 @@ function StoryScene({ scene }: { scene: PlaybackScene }) {
   const texts = textBlocks(scene.blocks);
   const firstImage = images[0];
   const [annotationOpen, setAnnotationOpen] = useState(false);
+  const [showAnnotationHint, setShowAnnotationHint] = useState(() => {
+    try { return sessionStorage.getItem(annotationHintKey) !== '1'; } catch { return true; }
+  });
   const hasAnnotation = texts.length > 0;
+  const kenBurnsMs = scene.layout === 'cover' || scene.layout === 'fullscreen-image' ? scene.durationMs : undefined;
+
+  const dismissAnnotationHint = useCallback(() => {
+    setShowAnnotationHint(false);
+    try { sessionStorage.setItem(annotationHintKey, '1'); } catch { /* ignore */ }
+  }, []);
 
   if (scene.layout === 'text-letter') return <LetterScene scene={scene} />;
 
-  if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, background: '#171315' }}>
+  if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, pb: contentBottomPad, background: '#171315' }}>
     {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, position: 'relative', overflow: 'hidden', background: '#2B1F24' }}><SceneImage image={image} alt={image.alt} /></Box>)}
   </Box>;
 
@@ -204,9 +266,32 @@ function StoryScene({ scene }: { scene: PlaybackScene }) {
       <Box data-qa="book-caption-page" sx={{ minHeight: '100%', background: '#171315' }}>
         <Box data-qa="book-caption-image" sx={{ gridArea: 'image', position: 'relative', minHeight: { xs: '100dvh', md: '100%' }, overflow: 'hidden', background: '#2B1F24' }}>
           <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} overlay={hasAnnotation} />
-          {hasAnnotation && <Box sx={{ position: 'absolute', top: { xs: 96, md: 104 }, right: { xs: 16, md: 24 }, zIndex: 2 }}>
-            <ImageAnnotationButton onClick={() => setAnnotationOpen(true)} />
-          </Box>}
+          {hasAnnotation && <Stack
+            direction="row"
+            alignItems="center"
+            spacing={1.25}
+            sx={{ position: 'absolute', top: { xs: 'calc(88px + env(safe-area-inset-top, 0px))', md: 'calc(96px + env(safe-area-inset-top, 0px))' }, right: { xs: 16, md: 24 }, zIndex: 2, maxWidth: 'min(78vw, 340px)' }}
+          >
+            {showAnnotationHint && <Box
+              data-qa="image-annotation-hint"
+              sx={{
+                px: 1.5,
+                py: 1,
+                color: bookPaper,
+                fontSize: '.82rem',
+                lineHeight: 1.35,
+                textAlign: 'right',
+                background: 'rgba(23,19,21,.78)',
+                backdropFilter: 'blur(14px)',
+                border: '1px solid rgba(255,248,244,.16)',
+                borderRadius: 1.5,
+                boxShadow: '0 10px 28px rgba(0,0,0,.28)'
+              }}
+            >
+              C’è una nota dietro questa foto
+            </Box>}
+            <ImageAnnotationButton onClick={() => { dismissAnnotationHint(); setAnnotationOpen(true); }} />
+          </Stack>}
         </Box>
       </Box>
       {hasAnnotation && <ImageAnnotationDialog open={annotationOpen} onClose={() => setAnnotationOpen(false)} scene={scene} />}
@@ -215,15 +300,15 @@ function StoryScene({ scene }: { scene: PlaybackScene }) {
 
   const cover = scene.layout === 'cover';
   return <Box data-qa={cover ? 'book-cover-scene' : 'book-photo-page'} sx={{ minHeight: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315' }}>
-    <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} />
+    <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} kenBurnsMs={kenBurnsMs} />
     {texts.length > 0 && <><Box sx={{ position: 'absolute', inset: 0, background: cover ? 'linear-gradient(180deg, rgba(14,10,12,.32), rgba(14,10,12,.72))' : 'linear-gradient(180deg, rgba(14,10,12,.08), rgba(14,10,12,.7))' }} />
-      <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: cover ? 'center' : 'end', p: { xs: 3, md: 7 }, pointerEvents: 'none' }}><Box sx={{ width: 'min(100%, 760px)', textShadow: '0 3px 20px rgba(0,0,0,.5)' }}><StoryCopy scene={scene} /></Box></Box>
+      <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: cover ? 'center' : 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}><Box sx={{ width: 'min(100%, 760px)', textShadow: '0 3px 20px rgba(0,0,0,.5)' }}><StoryCopy scene={scene} /></Box></Box>
     </>}
   </Box>;
 }
 
 function ChapterOpener({ chapter, chapterIndex, onContinue }: { chapter: ChapterGroup; chapterIndex: number; onContinue: () => void }) {
-  return <Box data-qa="book-chapter-opener" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: { xs: 2, md: 5 }, background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
+  return <Box data-qa="book-chapter-opener" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 2, md: 5 }, px: { xs: 2, md: 5 }, pb: contentBottomPad, background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
     <Stack alignItems="center" spacing={3} textAlign="center" sx={{ width: 'min(100%, 800px)', px: { xs: 2, md: 5 } }}>
       <Typography sx={{ color: '#E1B4A2', letterSpacing: '.2em', fontSize: '.78rem', fontWeight: 700 }}>CAPITOLO {String(chapterIndex + 1).padStart(2, '0')}</Typography>
       <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '4.25rem', md: '7rem' }, lineHeight: .8, fontWeight: 600 }}>{chapter.title}</Typography>
@@ -233,15 +318,94 @@ function ChapterOpener({ chapter, chapterIndex, onContinue }: { chapter: Chapter
   </Box>;
 }
 
+function coverImageBlock(playback: PlaybackStory) {
+  const coverScene = playback.scenes.find((scene) => scene.layout === 'cover');
+  const coverImage = coverScene ? imageBlocks(coverScene.blocks)[0] : undefined;
+  if (coverImage) return coverImage;
+  for (const scene of playback.scenes) {
+    const image = imageBlocks(scene.blocks)[0];
+    if (image) return image;
+  }
+  return undefined;
+}
+
 function CoverPage({ playback, onStart }: { playback: PlaybackStory; onStart: () => void }) {
+  const reducedMotion = useReducedMotion();
+  const coverImage = useMemo(() => coverImageBlock(playback), [playback]);
+  const coverKenBurnsMs = useMemo(() => {
+    const coverScene = playback.scenes.find((scene) => scene.layout === 'cover');
+    return coverScene?.durationMs ?? 10000;
+  }, [playback.scenes]);
+  const [ctaReady, setCtaReady] = useState(() => reducedMotion === true);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setCtaReady(true);
+      return;
+    }
+    setCtaReady(false);
+    const timer = window.setTimeout(() => setCtaReady(true), 800);
+    return () => window.clearTimeout(timer);
+  }, [reducedMotion]);
+
   return <Box data-qa="book-cover" sx={{ position: 'fixed', inset: 0, minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3, overflow: 'hidden', color: playerText, background: 'radial-gradient(circle at 50% 12%, #563743, #171315 65%)' }}>
-    <Box sx={{ position: 'absolute', inset: 18, border: '1px solid rgba(255,248,244,.17)', pointerEvents: 'none' }} />
-    <Stack alignItems="center" spacing={3} textAlign="center" sx={{ position: 'relative', width: 'min(100%, 760px)' }}>
-      <Typography sx={{ color: '#E1B4A2', letterSpacing: '.25em', fontSize: '.75rem', fontWeight: 700 }}>PER TE</Typography>
-      <Typography component="h1" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '5.4rem', md: '9.5rem' }, lineHeight: .76, fontWeight: 600 }}>{playback.story.title}</Typography>
-      {playback.story.subtitle && <Typography sx={{ maxWidth: 510, color: 'rgba(255,248,244,.78)', fontSize: { xs: '1.05rem', md: '1.3rem' }, lineHeight: 1.6 }}>{playback.story.subtitle}</Typography>}
-      <Button data-qa="book-open-gift" onClick={onStart} variant="contained" sx={{ mt: 2, px: 4, py: 1.25, color: bookPaper, background: bookRose, '&:hover': { background: '#8F5665' } }}>Apri il tuo regalo</Button>
-    </Stack>
+    {coverImage && <SceneImage image={coverImage} alt={coverImage.alt || playback.story.title} kenBurnsMs={coverKenBurnsMs} />}
+    <Box sx={{ position: 'absolute', inset: 0, zIndex: 1, background: coverImage ? 'linear-gradient(180deg, rgba(14,10,12,.38), rgba(14,10,12,.72))' : undefined, pointerEvents: 'none' }} />
+    <Box sx={{ position: 'absolute', inset: 18, border: '1px solid rgba(255,248,244,.17)', pointerEvents: 'none', zIndex: 1 }} />
+    <motion.div
+      initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={reducedMotion ? { duration: 0 } : { duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
+      style={{ position: 'relative', zIndex: 2, width: 'min(100%, 760px)' }}
+    >
+      <Stack alignItems="center" spacing={3} textAlign="center">
+        <Typography sx={{ color: '#E1B4A2', letterSpacing: '.25em', fontSize: '.75rem', fontWeight: 700 }}>PER TE</Typography>
+        <Typography component="h1" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '5.4rem', md: '9.5rem' }, lineHeight: .76, fontWeight: 600, textShadow: coverImage ? '0 4px 28px rgba(0,0,0,.45)' : undefined }}>{playback.story.title}</Typography>
+        {playback.story.subtitle && <Typography sx={{ maxWidth: 510, color: 'rgba(255,248,244,.78)', fontSize: { xs: '1.05rem', md: '1.3rem' }, lineHeight: 1.6 }}>{playback.story.subtitle}</Typography>}
+        <Box sx={{ minHeight: 56, display: 'grid', placeItems: 'center' }}>
+          <AnimatePresence>
+            {ctaReady && <motion.div
+              key="cover-cta"
+              initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0 }}
+              transition={reducedMotion ? { duration: 0 } : { duration: .55, ease: 'easeOut' }}
+            >
+              <Button data-qa="book-open-gift" onClick={onStart} variant="contained" sx={{ px: 4, py: 1.25, color: bookPaper, background: bookRose, '&:hover': { background: '#8F5665' } }}>Apri il tuo regalo</Button>
+            </motion.div>}
+          </AnimatePresence>
+        </Box>
+      </Stack>
+    </motion.div>
+  </Box>;
+}
+
+function ClosingPage({ playback, onReread, onOpenIndex }: { playback: PlaybackStory; onReread: () => void; onOpenIndex: () => void }) {
+  const reducedMotion = useReducedMotion();
+  const dedication = playback.story.dedication.trim() || playback.story.subtitle.trim() || 'Questa storia resta qui, per te.';
+  const closingDate = playback.publishedAt
+    ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(playback.publishedAt))
+    : undefined;
+
+  return <Box data-qa="book-closing" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 3, md: 5 }, px: { xs: 3, md: 5 }, pb: contentBottomPad, overflow: 'hidden', background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
+    <motion.div
+      initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={reducedMotion ? { duration: 0 } : { duration: .85, ease: [0.22, 1, 0.36, 1] }}
+      style={{ width: 'min(100%, 720px)' }}
+    >
+      <Stack alignItems="center" spacing={3} textAlign="center" sx={{ px: { xs: 1, md: 3 } }}>
+        <Typography sx={{ color: '#E1B4A2', letterSpacing: '.22em', fontSize: '.75rem', fontWeight: 700 }}>FINE</Typography>
+        <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '3.8rem', md: '6.2rem' }, lineHeight: .82, fontWeight: 600 }}>Per te</Typography>
+        <Typography data-qa="book-closing-dedication" sx={{ maxWidth: 520, color: 'rgba(255,248,244,.82)', fontSize: { xs: '1.05rem', md: '1.28rem' }, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{dedication}</Typography>
+        <Box sx={{ width: 48, height: 1, background: 'rgba(225,180,162,.55)' }} />
+        <Typography data-qa="book-closing-date" sx={{ color: 'rgba(255,248,244,.55)', letterSpacing: '.08em', fontSize: '.86rem' }}>{closingDate ?? playback.story.title}</Typography>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ pt: 1 }}>
+          <Button data-qa="book-reread" onClick={onReread} variant="contained" sx={{ px: 3.5, py: 1.15, color: bookPaper, background: bookRose, '&:hover': { background: '#8F5665' } }}>Rileggi da capo</Button>
+          <Button data-qa="book-closing-index" onClick={onOpenIndex} variant="outlined" sx={{ px: 3.5, py: 1.15, color: playerText, borderColor: 'rgba(255,248,244,.55)', '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>Indice</Button>
+        </Stack>
+      </Stack>
+    </motion.div>
   </Box>;
 }
 
@@ -256,7 +420,10 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     const orphans = entries.filter((entry) => !playback.chapters.some((chapter) => chapter.id === entry.scene.chapterId));
     return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', order: known.length, scenes: orphans }] : known;
   }, [playback.chapters, playback.scenes]);
-  const pages = useMemo<BookPage[]>(() => groups.flatMap((chapter, chapterIndex) => [{ kind: 'chapter' as const, chapter, chapterIndex }, ...chapter.scenes.map(({ scene, sceneIndex }) => ({ kind: 'scene' as const, chapter, chapterIndex, scene, sceneIndex }))]), [groups]);
+  const pages = useMemo<BookPage[]>(() => {
+    const content = groups.flatMap((chapter, chapterIndex) => [{ kind: 'chapter' as const, chapter, chapterIndex }, ...chapter.scenes.map(({ scene, sceneIndex }) => ({ kind: 'scene' as const, chapter, chapterIndex, scene, sceneIndex }))]);
+    return content.length ? [...content, { kind: 'closing' as const }] : content;
+  }, [groups]);
   const [started, setStarted] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
   const [indexOpen, setIndexOpen] = useState(false);
@@ -273,6 +440,13 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     setIndexOpen(false);
   }, [pages]);
 
+  const reread = useCallback(() => {
+    setAutoplay(false);
+    setIndexOpen(false);
+    setPageIndex(0);
+    setStarted(false);
+  }, []);
+
   useEffect(() => { setPageIndex((value) => Math.min(value, Math.max(0, pages.length - 1))); }, [pages.length]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -286,24 +460,56 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [change, present, started]);
   useEffect(() => {
-    if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1) return;
+    if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1 || current.kind === 'closing') return;
     const duration = current.kind === 'scene' ? current.scene.durationMs : 3400;
     const timer = window.setTimeout(() => change(1), duration);
     return () => window.clearTimeout(timer);
   }, [autoplay, change, current, pageIndex, pages.length, present, started]);
+  useEffect(() => {
+    const variant = window.matchMedia(mobileImageQuery).matches ? 'medium' : 'large';
+    const startFrom = started ? pageIndex + 1 : 0;
+    const upcoming = pages.slice(startFrom);
+    const urls: string[] = [];
+    for (const page of upcoming) {
+      if (page.kind !== 'scene') continue;
+      for (const block of imageBlocks(page.scene.blocks)) {
+        urls.push(apiUrl(`/media/${block.mediaId}/${variant}`));
+        if (urls.length >= 2) break;
+      }
+      if (urls.length >= 2) break;
+    }
+    for (const url of urls) {
+      const preload = new Image();
+      preload.src = url;
+    }
+  }, [pageIndex, pages, started]);
 
   if (!pages.length) return <EmptyPlayer />;
   if (!started) return <CoverPage playback={playback} onStart={() => setStarted(true)} />;
+  if (!current) return <EmptyPlayer />;
 
-  const currentChapterIndex = current.chapterIndex;
+  const isClosing = current.kind === 'closing';
+  const currentChapterIndex = isClosing ? Math.max(0, groups.length - 1) : current.chapterIndex;
   const scenePosition = current.kind === 'scene' ? current.chapter.scenes.findIndex(({ scene }) => scene.id === current.scene.id) + 1 : 0;
+  const canGoPrev = pageIndex > 0;
+  const canGoNext = pageIndex < pages.length - 1;
+  const tapZoneSx = {
+    position: 'absolute' as const,
+    top: 'calc(84px + env(safe-area-inset-top, 0px))',
+    bottom: 'calc(108px + env(safe-area-inset-bottom, 0px))',
+    zIndex: 3,
+    width: { xs: '26%', md: '18%' },
+    WebkitTapHighlightColor: 'transparent',
+    touchAction: 'manipulation' as const
+  };
+
   return <Box data-qa="story-player" onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX; }} onTouchEnd={(event) => {
     const startX = touchStartX.current;
     const endX = event.changedTouches[0]?.clientX;
     if (startX !== undefined && endX !== undefined && Math.abs(endX - startX) > 52) change(endX < startX ? 1 : -1);
     touchStartX.current = undefined;
   }} sx={{ position: 'fixed', inset: 0, height: '100dvh', minHeight: '100dvh', color: playerText, background: '#171315', overflow: 'hidden', touchAction: 'pan-y', '& .MuiIconButton-root': { color: playerText } }}>
-    <Box data-qa="book-header" sx={{ position: 'fixed', zIndex: 4, top: 0, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', p: { xs: 1.5, md: 2.5 }, pointerEvents: 'none' }}>
+    <Box data-qa="book-header" sx={{ position: 'fixed', zIndex: 4, top: 0, left: 0, right: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', pt: { xs: 'calc(12px + env(safe-area-inset-top, 0px))', md: 'calc(20px + env(safe-area-inset-top, 0px))' }, px: { xs: 1.5, md: 2.5 }, pb: { xs: 1.5, md: 2.5 }, pointerEvents: 'none' }}>
       <Stack
         component="button"
         type="button"
@@ -331,22 +537,35 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
         }}
       >
         <Typography sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '1.8rem', md: '2.15rem' }, lineHeight: .85 }}>{playback.story.title}</Typography>
-        <Typography variant="caption" sx={{ color: 'rgba(255,248,244,.78)' }}>Capitolo {currentChapterIndex + 1} di {groups.length}{scenePosition ? ` · ricordo ${scenePosition}` : ''}</Typography>
+        <Typography variant="caption" sx={{ color: 'rgba(255,248,244,.78)' }}>{isClosing ? 'Fine' : `Capitolo ${currentChapterIndex + 1} di ${groups.length}${scenePosition ? ` · ricordo ${scenePosition}` : ''}`}</Typography>
       </Stack>
     </Box>
 
-    <AnimatePresence mode="wait"><motion.div key={`${current.kind}-${current.kind === 'scene' ? current.scene.id : current.chapter.id}`} initial={reducedMotion ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -20 }} transition={{ duration: .42, ease: 'easeOut' }} style={{ width: '100%', height: '100%', minHeight: '100dvh' }}>
-      {current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterIndex={current.chapterIndex} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} />}
+    <AnimatePresence mode="wait"><motion.div key={current.kind === 'scene' ? current.scene.id : current.kind === 'chapter' ? current.chapter.id : 'closing'} initial={reducedMotion ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -20 }} transition={{ duration: .42, ease: 'easeOut' }} style={{ width: '100%', height: '100%', minHeight: '100dvh' }}>
+      {current.kind === 'closing' ? <ClosingPage playback={playback} onReread={reread} onOpenIndex={() => setIndexOpen(true)} /> : current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterIndex={current.chapterIndex} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} />}
     </motion.div></AnimatePresence>
 
-    <Box data-qa="player-controls" sx={{ position: 'fixed', zIndex: 4, left: 0, right: 0, bottom: 0, p: { xs: 1.5, md: 2.5 }, background: 'linear-gradient(transparent, rgba(0,0,0,.72))', opacity: present ? .22 : 1, transition: 'opacity .2s', '&:hover, &:focus-within': { opacity: 1 } }}>
-      <Stack direction="row" spacing={.7} sx={{ mb: 1.3 }}>{groups.map((chapter, chapterIndex) => <Box key={chapter.id} data-qa="book-progress-chapter" sx={{ height: 3, flex: 1, borderRadius: 999, background: chapterIndex <= currentChapterIndex ? '#E1B4A2' : 'rgba(255,248,244,.28)' }} />)}</Stack>
+    <Box
+      data-qa="player-tap-prev"
+      aria-hidden
+      onClick={() => { if (canGoPrev) change(-1); }}
+      sx={{ ...tapZoneSx, left: 0, cursor: canGoPrev ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
+    />
+    <Box
+      data-qa="player-tap-next"
+      aria-hidden
+      onClick={() => { if (canGoNext) change(1); }}
+      sx={{ ...tapZoneSx, right: 0, cursor: canGoNext ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
+    />
+
+    <Box data-qa="player-controls" sx={{ position: 'fixed', zIndex: 4, left: 0, right: 0, bottom: 0, pt: { xs: 2, md: 2.5 }, px: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(14px + env(safe-area-inset-bottom, 0px))', md: 'calc(20px + env(safe-area-inset-bottom, 0px))' }, background: 'linear-gradient(transparent, rgba(0,0,0,.78))', opacity: present ? .22 : 1, transition: 'opacity .2s', '&:hover, &:focus-within': { opacity: 1 } }}>
+      <Stack direction="row" spacing={.7} sx={{ mb: 1.3 }}>{groups.map((chapter, chapterIndex) => <Box key={chapter.id} data-qa="book-progress-chapter" sx={{ height: 3, flex: 1, borderRadius: 999, background: isClosing || chapterIndex <= currentChapterIndex ? '#E1B4A2' : 'rgba(255,248,244,.28)' }} />)}</Stack>
       <LinearProgress data-qa="book-progress-pages" variant="determinate" value={((pageIndex + 1) / pages.length) * 100} sx={{ mb: 1.2, height: 2, backgroundColor: 'rgba(255,248,244,.16)', '& .MuiLinearProgress-bar': { backgroundColor: playerText } }} />
       <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography variant="caption">{pageIndex + 1} / {pages.length}</Typography><Stack direction="row" spacing={.5}>
-        <IconButton aria-label="Indietro" data-qa="player-previous" onClick={() => change(-1)} disabled={pageIndex === 0}><ArrowBackRoundedIcon /></IconButton>
+        <IconButton aria-label="Indietro" data-qa="player-previous" onClick={() => change(-1)} disabled={!canGoPrev}><ArrowBackRoundedIcon /></IconButton>
         {present && <IconButton aria-label="Riproduzione automatica" data-qa="player-autoplay" onClick={() => setAutoplay((value) => !value)}>{autoplay ? <PauseRoundedIcon /> : <PlayArrowRoundedIcon />}</IconButton>}
         <IconButton aria-label="Fullscreen" data-qa="player-fullscreen" onClick={() => document.documentElement.requestFullscreen?.()}><FullscreenRoundedIcon /></IconButton>
-        <IconButton aria-label="Avanti" data-qa="player-next" onClick={() => change(1)} disabled={pageIndex === pages.length - 1}><ArrowForwardRoundedIcon /></IconButton>
+        <IconButton aria-label="Avanti" data-qa="player-next" onClick={() => change(1)} disabled={!canGoNext}><ArrowForwardRoundedIcon /></IconButton>
       </Stack></Stack>
     </Box>
 
@@ -354,7 +573,7 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
       <Box data-qa="book-index">
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
-      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} slotProps={{ primary: { fontWeight: 700 }, secondary: { sx: { mt: .35 } } }} /></ListItemButton>)}</List>
+      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={!isClosing && chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} slotProps={{ primary: { fontWeight: 700 }, secondary: { sx: { mt: .35 } } }} /></ListItemButton>)}</List>
       </Box>
     </Drawer>
   </Box>;

@@ -103,7 +103,7 @@ const stories = getDb().collection<DbStory>('stories');
 const existing = await stories.findOne({ slug: 'capitolo-30' });
 if (!existing) {
   const now = new Date();
-  const story = { _id: randomUUID(), slug: 'capitolo-30', title: 'Capitolo 30', subtitle: 'La storia che ti ha portata fin qui', status: 'draft' as const, defaultSceneDurationMs: 10000, pinHash: await bcrypt.hash(env.VIEWER_PIN, 12), createdAt: now, updatedAt: now, publishedAt: null };
+  const story = { _id: randomUUID(), slug: 'capitolo-30', title: 'Capitolo 30', subtitle: 'La storia che ti ha portata fin qui', dedication: 'Per te, con tutto l’amore che queste pagine sanno tenere.', status: 'draft' as const, defaultSceneDurationMs: 10000, pinHash: await bcrypt.hash(env.VIEWER_PIN, 12), createdAt: now, updatedAt: now, publishedAt: null };
   await stories.insertOne(story);
   await ensureMockDraft(story._id, story.defaultSceneDurationMs);
   console.log('Created seed story: capitolo-30');

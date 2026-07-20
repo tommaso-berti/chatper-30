@@ -1,7 +1,7 @@
 import type { DbChapter, DbMedia, DbScene, DbStory } from '../db/models.js';
 
 export const toStory = (value: DbStory) => ({
-  id: value._id, slug: value.slug, title: value.title, subtitle: value.subtitle, status: value.status,
+  id: value._id, slug: value.slug, title: value.title, subtitle: value.subtitle, dedication: value.dedication ?? '', status: value.status,
   defaultSceneDurationMs: value.defaultSceneDurationMs, createdAt: value.createdAt.toISOString(),
   updatedAt: value.updatedAt.toISOString(), publishedAt: value.publishedAt?.toISOString() ?? null
 });

@@ -45,6 +45,7 @@ export const storySchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   title: z.string().min(1).max(100),
   subtitle: z.string().max(240).default(''),
+  dedication: z.string().max(600).default(''),
   status: storyStatusSchema,
   defaultSceneDurationMs: z.number().int().min(3000).max(60000).default(10000),
   createdAt: z.string(),
@@ -62,7 +63,8 @@ export const mediaAssetSchema = z.object({
 
 export const playbackStorySchema = z.object({
   version: z.number().int().positive(),
-  story: storySchema.pick({ slug: true, title: true, subtitle: true, defaultSceneDurationMs: true }),
+  story: storySchema.pick({ slug: true, title: true, subtitle: true, dedication: true, defaultSceneDurationMs: true }),
+  publishedAt: z.string().nullable().optional(),
   chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, order: true })),
   scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, blocks: true, durationMs: true }))
 });
@@ -73,6 +75,7 @@ export const updateChapterSchema = createChapterSchema.partial();
 export const updateStorySchema = z.object({
   title: z.string().min(1).max(100).optional(),
   subtitle: z.string().max(240).optional(),
+  dedication: z.string().max(600).optional(),
   defaultSceneDurationMs: z.number().int().min(3000).max(60000).optional()
 }).strict();
 export const updatePinSchema = z.object({ pin: z.string().regex(/^\d{6,12}$/) }).strict();

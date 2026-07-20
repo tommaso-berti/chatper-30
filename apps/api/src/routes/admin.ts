@@ -62,7 +62,19 @@ async function composePublication(story: DbStory) {
   for (const scene of visibleScenes) for (const block of scene.blocks) {
     if (block.type === 'image' && !availableMedia.has(block.mediaId)) issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: 'contiene una foto non disponibile per questa storia' });
   }
-  const playback: PlaybackStory = { version: 1, story: { slug: story.slug, title: story.title, subtitle: story.subtitle, defaultSceneDurationMs: story.defaultSceneDurationMs }, chapters, scenes: visibleScenes };
+  const playback: PlaybackStory = {
+    version: 1,
+    story: {
+      slug: story.slug,
+      title: story.title,
+      subtitle: story.subtitle,
+      dedication: story.dedication ?? '',
+      defaultSceneDurationMs: story.defaultSceneDurationMs
+    },
+    publishedAt: story.publishedAt?.toISOString() ?? null,
+    chapters,
+    scenes: visibleScenes
+  };
   return { playback, issues, mediaIds, contentHash: digest({ ...playback, version: 0 }) };
 }
 

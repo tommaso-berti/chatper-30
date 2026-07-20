@@ -5,6 +5,7 @@ export type DbStory = {
   slug: string;
   title: string;
   subtitle: string;
+  dedication: string;
   status: 'draft' | 'published';
   defaultSceneDurationMs: number;
   pinHash: string;
