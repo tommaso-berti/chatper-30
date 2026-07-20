@@ -549,9 +549,9 @@ function ChapterOpener({ chapter, chapterIndex, onContinue }: { chapter: Chapter
   return <Box data-qa="book-chapter-opener" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 2, md: 5 }, px: { xs: 2, md: 5 }, pb: contentBottomPad, background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
     <Stack alignItems="center" spacing={3} textAlign="center" sx={{ width: 'min(100%, 800px)', px: { xs: 2, md: 5 } }}>
       <Typography sx={{ color: '#E1B4A2', letterSpacing: '.2em', fontSize: '.78rem', fontWeight: 700 }}>CAPITOLO {String(chapterIndex + 1).padStart(2, '0')}</Typography>
-      <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '4.25rem', md: '7rem' }, lineHeight: .8, fontWeight: 600 }}>{chapter.title}</Typography>
+      <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '4.25rem', md: '7rem' }, lineHeight: .8, fontWeight: 600, pb: 2 }}>{chapter.title}</Typography>
       {chapter.subtitle && <Typography sx={{ maxWidth: 560, color: 'rgba(255,248,244,.78)', fontSize: { xs: '1rem', md: '1.25rem' }, lineHeight: 1.65 }}>{chapter.subtitle}</Typography>}
-      <Button data-qa="book-chapter-continue" onClick={onContinue} variant="outlined" sx={{ mt: 2, color: playerText, borderColor: 'rgba(255,248,244,.55)', px: 3, '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>Apri il capitolo</Button>
+      <Button data-qa="book-chapter-continue" onClick={onContinue} variant="outlined" sx={{ mt: { xs: 8, md: 10 }, color: playerText, borderColor: 'rgba(255,248,244,.55)', px: 3, '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>Apri il capitolo</Button>
     </Stack>
   </Box>;
 }

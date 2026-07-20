@@ -392,7 +392,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
       void persistScene(previousScene, previousDraft).catch((error) => onError(error));
     }
     sceneRef.current = scene;
-    setDraft(scene); setSaveState('saved');
+    setDraft(scene ? ensureCaptionText(scene) : scene); setSaveState('saved');
   }, [deletedSceneId, scene, persistScene, onError]);
   useEffect(() => {
     if (!scene || !draft) return;
@@ -406,11 +406,6 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     }).catch((error) => { setSaveState('error'); onError(error); }); }, 550);
     return () => window.clearTimeout(timer.current);
   }, [draft, scene, persistScene, onError]);
-  useEffect(() => {
-    if (!draft || draft.layout !== 'image-caption') return;
-    if (draft.blocks.some((block) => block.type === 'text')) return;
-    setDraft((value) => value ? ensureCaptionText(value) : value);
-  }, [draft]);
   if (!scene || !draft) return <Paper data-qa="scene-editor-empty" sx={{ p: 4, minHeight: 0, overflow: 'auto' }}><Typography color="text.secondary">Seleziona o crea una scena.</Typography></Paper>;
   const addText = () => setDraft((value) => value ? { ...value, blocks: [...value.blocks, { id: crypto.randomUUID(), type: 'text', title: '', body: 'Un ricordo da scrivere.', placement: 'bottom-left' }] } : value);
   const addMedia = (mediaId: string) => {
