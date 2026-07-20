@@ -54,9 +54,8 @@ async function composePublication(story: DbStory) {
     getDb().collection<DbMedia>('media_assets').find({ storyId: story._id, deletedAt: null }).toArray()
   ]);
   const visibleScenes = allScenes.filter((scene) => !scene.isHidden).map(toScene);
-  const visibleChapterIds = new Set(visibleScenes.map((scene) => scene.chapterId));
-  const chapters = allChapters.filter((chapter) => visibleChapterIds.has(chapter._id)).map(toChapter);
-  const issues: PublishIssue[] = validatePublication(visibleScenes);
+  const chapters = allChapters.map(toChapter);
+  const issues: PublishIssue[] = validatePublication(visibleScenes, chapters.length);
   const coverMediaId = story.coverImage?.mediaId;
   const mediaIds = [...new Set([
     ...(coverMediaId ? [coverMediaId] : []),

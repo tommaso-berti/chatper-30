@@ -350,6 +350,7 @@ function CollageScene({
   const slotCount = collageSlotCount(format);
   const dense = slotCount > 9;
   const images = useMemo(() => imageBlocks(scene.blocks).slice(0, slotCount), [scene.blocks, slotCount]);
+  const texts = useMemo(() => textBlocks(scene.blocks), [scene.blocks]);
   const playerVariant = usePlayerImageVariant();
   const gridVariant = collageGridVariant(slotCount, playerVariant);
   const reducedMotion = useReducedMotion();
@@ -362,6 +363,7 @@ function CollageScene({
   const lightboxImage = lightboxIndex >= 0 ? images[lightboxIndex] : undefined;
   const lightboxSrc = imageSrc(lightboxImage, playerVariant);
   const gridAspect = `${columns} / ${rows}`;
+  const hasCaption = texts.length > 0;
 
   cursorRef.current = cursorIndex;
   lightboxIdRef.current = lightboxId;
@@ -452,6 +454,7 @@ function CollageScene({
       data-qa="book-collage-page"
       sx={{
         minHeight: '100%',
+        position: 'relative',
         display: 'grid',
         placeItems: 'center',
         pt: { xs: 'calc(72px + env(safe-area-inset-top, 0px))', md: 'calc(88px + env(safe-area-inset-top, 0px))' },
@@ -484,6 +487,7 @@ function CollageScene({
           gap: dense ? { xs: .35, md: .65 } : { xs: .5, md: 1.25 },
           position: 'relative',
           overflow: 'visible',
+          zIndex: 1,
           '@media (max-height: 500px)': {
             width: `min(100%, calc((100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * ${columns} / ${rows}))`,
             maxHeight: 'calc(100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
@@ -504,6 +508,14 @@ function CollageScene({
           />
         ))}
       </Box>
+      {hasCaption && <>
+        <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}>
+          <Box data-qa="book-collage-caption" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
+            <StoryCopy scene={scene} />
+          </Box>
+        </Box>
+      </>}
     </Box>
     {lightboxImage && lightboxSrc && <Box
       data-qa="book-collage-lightbox"
@@ -691,13 +703,32 @@ function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, 
   </Box>;
 }
 
-function ChapterOpener({ chapter, chapterIndex, onContinue }: { chapter: ChapterGroup; chapterIndex: number; onContinue: () => void }) {
+function chapterOpenerDurationMs(chapter: ChapterGroup): number {
+  const readingMs = Math.ceil((chapter.subtitle?.trim().length ?? 0) * 55);
+  return Math.min(20000, Math.max(3400, readingMs || 3400));
+}
+
+function chapterDisplayNumber(groups: ChapterGroup[], chapterId: string): number | null {
+  let number = 0;
+  for (const chapter of groups) {
+    if (chapter.scenes.length === 0) {
+      if (chapter.id === chapterId) return null;
+      continue;
+    }
+    number += 1;
+    if (chapter.id === chapterId) return number;
+  }
+  return null;
+}
+
+function ChapterOpener({ chapter, chapterNumber, onContinue }: { chapter: ChapterGroup; chapterNumber: number | null; onContinue: () => void }) {
+  const hasScenes = chapter.scenes.length > 0;
   return <Box data-qa="book-chapter-opener" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', pt: { xs: 2, md: 5 }, px: { xs: 2, md: 5 }, pb: contentBottomPad, background: 'radial-gradient(circle at 50% 16%, #51343E, #171315 65%)' }}>
     <Stack alignItems="center" spacing={3} textAlign="center" sx={{ width: 'min(100%, 800px)', px: { xs: 2, md: 5 } }}>
-      <Typography sx={{ color: '#E1B4A2', letterSpacing: '.2em', fontSize: '.78rem', fontWeight: 700 }}>CAPITOLO {String(chapterIndex + 1).padStart(2, '0')}</Typography>
+      {chapterNumber != null && <Typography sx={{ color: '#E1B4A2', letterSpacing: '.2em', fontSize: '.78rem', fontWeight: 700 }}>CAPITOLO {String(chapterNumber).padStart(2, '0')}</Typography>}
       <Typography component="h1" sx={{ color: playerText, fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '4.25rem', md: '7rem' }, lineHeight: .8, fontWeight: 600, pb: 2 }}>{chapter.title}</Typography>
-      {chapter.subtitle && <Typography sx={{ maxWidth: 560, color: 'rgba(255,248,244,.78)', fontSize: { xs: '1rem', md: '1.25rem' }, lineHeight: 1.65 }}>{chapter.subtitle}</Typography>}
-      <Button data-qa="book-chapter-continue" onClick={onContinue} variant="outlined" sx={{ mt: { xs: 8, md: 10 }, color: playerText, borderColor: 'rgba(255,248,244,.55)', px: 3, '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>Apri il capitolo</Button>
+      {chapter.subtitle && <Typography sx={{ maxWidth: 560, color: 'rgba(255,248,244,.78)', fontSize: { xs: '1rem', md: '1.25rem' }, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{chapter.subtitle}</Typography>}
+      <Button data-qa="book-chapter-continue" onClick={onContinue} variant="outlined" sx={{ mt: { xs: 8, md: 10 }, color: playerText, borderColor: 'rgba(255,248,244,.55)', px: 3, '&:hover': { borderColor: playerText, background: 'rgba(255,248,244,.1)' } }}>{hasScenes ? 'Apri il capitolo' : 'Continua'}</Button>
     </Stack>
   </Box>;
 }
@@ -799,7 +830,7 @@ function EmptyPlayer() {
 function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { playback: PlaybackStory; present: boolean; initialSceneId?: string; initialChapterId?: string }) {
   const groups = useMemo<ChapterGroup[]>(() => {
     const entries = playback.scenes.map((scene, sceneIndex) => ({ scene, sceneIndex }));
-    const known = playback.chapters.map((chapter) => ({ ...chapter, scenes: entries.filter((entry) => entry.scene.chapterId === chapter.id) })).filter((chapter) => chapter.scenes.length > 0);
+    const known = playback.chapters.map((chapter) => ({ ...chapter, scenes: entries.filter((entry) => entry.scene.chapterId === chapter.id) }));
     const orphans = entries.filter((entry) => !playback.chapters.some((chapter) => chapter.id === entry.scene.chapterId));
     return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', order: known.length, scenes: orphans }] : known;
   }, [playback.chapters, playback.scenes]);
@@ -867,7 +898,7 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
   useEffect(() => {
     if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1 || current.kind === 'closing' || collageLightboxOpen) return;
     if (current.kind === 'scene' && current.scene.layout === 'fullscreen-video') return;
-    const duration = current.kind === 'scene' ? current.scene.durationMs : 3400;
+    const duration = current.kind === 'scene' ? current.scene.durationMs : chapterOpenerDurationMs(current.chapter);
     const timer = window.setTimeout(() => change(1), duration);
     return () => window.clearTimeout(timer);
   }, [autoplay, change, collageLightboxOpen, current, pageIndex, pages.length, present, started]);
@@ -964,7 +995,7 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
     </Box>
 
     <AnimatePresence mode="wait"><motion.div key={current.kind === 'scene' ? current.scene.id : current.kind === 'chapter' ? current.chapter.id : 'closing'} initial={reducedMotion ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -20 }} transition={{ duration: .42, ease: 'easeOut' }} style={{ width: '100%', height: '100%', minHeight: '100dvh' }}>
-      {current.kind === 'closing' ? <ClosingPage playback={playback} onReread={reread} onOpenIndex={() => setIndexOpen(true)} /> : current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterIndex={current.chapterIndex} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} onCollageLightboxChange={onCollageLightboxChange} onNavigatePage={change} autoplay={autoplay && present} onVideoEnded={() => change(1)} />}
+      {current.kind === 'closing' ? <ClosingPage playback={playback} onReread={reread} onOpenIndex={() => setIndexOpen(true)} /> : current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterNumber={chapterDisplayNumber(groups, current.chapter.id)} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} onCollageLightboxChange={onCollageLightboxChange} onNavigatePage={change} autoplay={autoplay && present} onVideoEnded={() => change(1)} />}
     </motion.div></AnimatePresence>
 
     {!hideTapZones && <>
@@ -997,7 +1028,10 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
       <Box data-qa="book-index">
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
-      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={!isClosing && chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ alignItems: 'flex-start', borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, pt: .4, color: bookRose, fontWeight: 700 }}>{String(chapterIndex + 1).padStart(2, '0')}</Typography><ListItemText primary={chapter.title} secondary={chapter.subtitle || undefined} slotProps={{ primary: { fontWeight: 700 }, secondary: { sx: { mt: .35 } } }} /></ListItemButton>)}</List>
+      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => {
+        const chapterNumber = chapterDisplayNumber(groups, chapter.id);
+        return <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={!isClosing && chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={chapter.title} slotProps={{ primary: { fontWeight: 700 } }} /></ListItemButton>;
+      })}</List>
       </Box>
     </Drawer>
   </Box>;

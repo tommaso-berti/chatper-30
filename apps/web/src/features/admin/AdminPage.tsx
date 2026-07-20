@@ -4,6 +4,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded';
@@ -14,11 +15,11 @@ import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, rectSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { COLLAGE_FORMAT_OPTIONS, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story, type StoryCoverImage } from '@capitolo30/shared';
+import { COLLAGE_FORMAT_OPTIONS, COLLAGE_MAX_TEXT_BLOCKS, collageSlotCount, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story, type StoryCoverImage } from '@capitolo30/shared';
 import { ApiError, api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
 
@@ -34,15 +35,20 @@ function blockUsesMedia(block: ContentBlock, mediaId: string) {
 }
 
 function normalizeBlocksForLayout(layout: Scene['layout'], blocks: ContentBlock[], collageFormat?: CollageFormat): ContentBlock[] {
-  if (layout === 'cover') return blocks.filter((block) => block.type === 'image').slice(0, 1);
-  if (layout === 'fullscreen-image' || layout === 'image-caption') {
+  if (layout === 'cover' || layout === 'fullscreen-image' || layout === 'image-caption') {
     return [...blocks.filter((block) => block.type === 'image').slice(0, 1), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
   }
   if (layout === 'fullscreen-video') return blocks.filter((block) => block.type === 'video').slice(0, 1);
   if (layout === 'split-images') {
     return [...blocks.filter((block) => block.type === 'image').slice(0, 2), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
   }
-  if (layout === 'photo-collage') return blocks.filter((block) => block.type === 'image').slice(0, maxBlocksForLayout(layout, collageFormat));
+  if (layout === 'photo-collage') {
+    const slots = collageSlotCount(resolveCollageFormat(collageFormat));
+    return [
+      ...blocks.filter((block) => block.type === 'image').slice(0, slots),
+      ...blocks.filter((block) => block.type === 'text').slice(0, COLLAGE_MAX_TEXT_BLOCKS)
+    ];
+  }
   return blocks.filter((block) => block.type === 'text');
 }
 
@@ -74,11 +80,11 @@ function arrangeCollageByOrientation(blocks: ContentBlock[], media: MediaAsset[]
     if (buckets.portrait.length) ordered.push(buckets.portrait.shift()!);
     if (buckets.square.length) ordered.push(buckets.square.shift()!);
   }
-  return ordered;
+  return [...ordered, ...blocks.filter((block) => block.type !== 'image')];
 }
 
-function computeIssues(scenes: Scene[], media: MediaAsset[]): PublishIssue[] {
-  const issues = validatePublication(scenes);
+function computeIssues(scenes: Scene[], media: MediaAsset[], chapterCount = 0): PublishIssue[] {
+  const issues = validatePublication(scenes, chapterCount);
   const availableMedia = new Set(media.map((asset) => asset.id));
   for (const scene of scenes) {
     if (scene.isHidden) continue;
@@ -102,6 +108,93 @@ function hasSceneChanges(sourceScene?: Scene, sourceDraft?: Scene) {
 function SortableRow({ id, children }: { id: string; children: React.ReactNode }) {
   const sortable = useSortable({ id });
   return <Box ref={sortable.setNodeRef} {...sortable.attributes} {...sortable.listeners} sx={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, cursor: 'grab' }}>{children}</Box>;
+}
+
+function reorderImageBlocks(blocks: ContentBlock[], activeId: string, overId: string): ContentBlock[] {
+  const images = blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image');
+  const from = images.findIndex((block) => block.id === activeId);
+  const to = images.findIndex((block) => block.id === overId);
+  if (from < 0 || to < 0 || from === to) return blocks;
+  return [...arrayMove(images, from, to), ...blocks.filter((block) => block.type !== 'image')];
+}
+
+function MediaLibraryCard({
+  asset,
+  selectedIndex,
+  selectedCount,
+  disabled,
+  isVideo,
+  mediaLabel,
+  sortable,
+  onSelect,
+  onDelete
+}: {
+  asset: MediaAsset;
+  selectedIndex: number;
+  selectedCount: number;
+  disabled: boolean;
+  isVideo: boolean;
+  mediaLabel: string;
+  sortable?: ReturnType<typeof useSortable>;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  const isSelected = selectedIndex >= 0;
+  const orientation = asset.height > asset.width * 1.08 ? 'Verticale' : asset.width > asset.height * 1.08 ? 'Orizzontale' : 'Quadrata';
+  const canDrag = Boolean(sortable && isSelected && selectedCount > 1);
+  const skipClickRef = useRef(false);
+  if (sortable?.isDragging) skipClickRef.current = true;
+  return <Box
+    ref={sortable?.setNodeRef}
+    style={sortable ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition } : undefined}
+    sx={{ position: 'relative', touchAction: canDrag ? 'none' : undefined, opacity: sortable?.isDragging ? .72 : 1, zIndex: sortable?.isDragging ? 2 : 0 }}
+  >
+    <Button
+      data-qa={`add-media-${asset.id}`}
+      variant="outlined"
+      size="small"
+      disabled={disabled}
+      onClick={() => {
+        if (skipClickRef.current) {
+          skipClickRef.current = false;
+          return;
+        }
+        onSelect();
+      }}
+      {...(canDrag ? sortable?.attributes : {})}
+      {...(canDrag ? sortable?.listeners : {})}
+      sx={{
+        width: '100%',
+        p: .75,
+        display: 'grid',
+        gap: .5,
+        justifyItems: 'stretch',
+        borderColor: isSelected ? 'primary.main' : 'divider',
+        bgcolor: isSelected ? 'rgba(171, 106, 122, .16)' : 'background.paper',
+        boxShadow: isSelected ? '0 0 0 2px rgba(171, 106, 122, .18)' : 'none',
+        cursor: canDrag ? 'grab' : undefined,
+        '&:active': canDrag ? { cursor: 'grabbing' } : undefined,
+        '&:hover': { borderColor: 'primary.main', bgcolor: isSelected ? 'rgba(171, 106, 122, .22)' : 'rgba(171, 106, 122, .06)' }
+      }}
+    >
+      {isVideo
+        ? <Box sx={{ width: '100%', aspectRatio: '1', borderRadius: 1, bgcolor: 'rgba(43, 31, 36, .92)', display: 'grid', placeItems: 'center', color: 'primary.contrastText', overflow: 'hidden', pointerEvents: 'none' }}><Box component="video" src={apiUrl(`/media/${asset.id}/file`)} muted preload="metadata" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /></Box>
+        : <Box component="img" src={apiUrl(`/media/${asset.id}/thumbnail`)} alt="" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1, pointerEvents: 'none' }} />}
+      <Stack direction="row" alignItems="center" spacing={.5} sx={{ minWidth: 0 }}>
+        {canDrag && <DragIndicatorRoundedIcon sx={{ fontSize: 16, color: 'text.secondary', flexShrink: 0 }} />}
+        <Typography variant="caption" noWrap sx={{ flex: 1 }}>{asset.originalFilename}</Typography>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">{isVideo ? 'Video' : orientation}</Typography>
+      <Typography variant="caption" fontWeight={700}>{isSelected ? selectedCount > 1 ? `Selezionata (${selectedIndex + 1}/${selectedCount})` : 'Selezionata' : 'Aggiungi alla scena'}</Typography>
+    </Button>
+    {isSelected && <Box data-qa={`selected-media-${asset.id}`} sx={{ position: 'absolute', left: 8, top: 8, px: .75, py: .25, borderRadius: 999, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 11, fontWeight: 700, lineHeight: 1.4 }}>In scena</Box>}
+    <IconButton data-qa={`delete-media-${asset.id}`} aria-label={`Cancella ${mediaLabel} ${asset.originalFilename}`} size="small" color="error" onPointerDown={(event) => event.stopPropagation()} onClick={onDelete} sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'background.paper', boxShadow: 1 }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
+  </Box>;
+}
+
+function SortableMediaLibraryCard(props: Omit<Parameters<typeof MediaLibraryCard>[0], 'sortable'> & { id: string }) {
+  const sortable = useSortable({ id: props.id });
+  return <MediaLibraryCard {...props} sortable={sortable} />;
 }
 
 function message(error: unknown) {
@@ -158,17 +251,17 @@ export function AdminPage() {
   const updateCache = useCallback((updater: (value: EditorData) => EditorData) => queryClient.setQueryData<EditorData>(['editor', storyId], (old) => old ? updater(old) : old), [queryClient, storyId]);
   const onSceneSaved = useCallback((scene: Scene) => updateCache((value) => {
     const scenes = value.scenes.map((item) => item.id === scene.id ? scene : item);
-    return { ...value, scenes, issues: computeIssues(scenes, value.media), hasUnpublishedChanges: true };
+    return { ...value, scenes, issues: computeIssues(scenes, value.media, value.chapters.length), hasUnpublishedChanges: true };
   }), [updateCache]);
   const onMediaAdded = useCallback((asset: MediaAsset) => updateCache((value) => {
     const media = [asset, ...value.media];
-    return { ...value, media, issues: computeIssues(value.scenes, media) };
+    return { ...value, media, issues: computeIssues(value.scenes, media, value.chapters.length) };
   }), [updateCache]);
   const onMediaDeleted = useCallback((id: string) => updateCache((value) => {
     const media = value.media.filter((asset) => asset.id !== id);
     const scenes = value.scenes.map((scene) => ({ ...scene, blocks: scene.blocks.filter((block) => !blockUsesMedia(block, id)) }));
     const story = value.story.coverImage?.mediaId === id ? { ...value.story, coverImage: null } : value.story;
-    return { ...value, media, scenes, story, issues: computeIssues(scenes, media), hasUnpublishedChanges: true };
+    return { ...value, media, scenes, story, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
   }), [updateCache]);
 
   const createChapter = useMutation({ mutationFn: () => api<Chapter>(`/admin/stories/${storyId}/chapters`, { method: 'POST', body: JSON.stringify({ title: 'Nuovo capitolo', subtitle: '' }) }), onSuccess: async (chapter) => { await refresh(); setSelectedChapter(chapter.id); }, onError: fail });
@@ -238,7 +331,7 @@ function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Cha
   const [draft, setDraft] = useState(chapter);
   useEffect(() => setDraft(chapter), [chapter]);
   const save = async () => { if (!draft) return; try { onSaved(await api<Chapter>(`/admin/chapters/${draft.id}`, { method: 'PATCH', body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle }) })); onClose(); } catch (error) { onError(error); } };
-  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="xs"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Sottotitolo" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
+  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." inputProps={{ maxLength: 400 }} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
 }
 
 function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }: {
@@ -410,7 +503,8 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     }).catch((error) => { setSaveState('error'); onError(error); }); }, 550);
     return () => window.clearTimeout(timer.current);
   }, [draft, scene, persistScene, onError]);
-  if (!scene || !draft) return <Paper data-qa="scene-editor-empty" sx={{ p: 4, minHeight: 0, overflow: 'auto' }}><Typography color="text.secondary">Seleziona o crea una scena.</Typography></Paper>;
+  const photoSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  if (!scene || !draft) return <Paper data-qa="scene-editor-empty" sx={{ p: 4, minHeight: 0, overflow: 'auto' }}><Typography color="text.secondary">Nessuna scena in questo capitolo. Il titolo e il testo di apertura bastano per mostrarlo nel player; crea una scena solo se vuoi aggiungere ricordi.</Typography></Paper>;
   const addText = () => setDraft((value) => value ? { ...value, blocks: [...value.blocks, { id: crypto.randomUUID(), type: 'text', title: '', body: 'Un ricordo da scrivere.', placement: 'bottom-left' }] } : value);
   const addMedia = (mediaId: string) => {
     const asset = media.find((item) => item.id === mediaId);
@@ -418,7 +512,13 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     const kind = mediaKind(asset);
     if (draft.layout === 'fullscreen-video' && kind !== 'video') return;
     if (draft.layout !== 'fullscreen-video' && kind !== 'image') return;
-    setDraft((value) => value ? ensureCaptionText(appendMediaBlock(value, mediaId, kind)) : value);
+    setDraft((value) => {
+      if (!value) return value;
+      if (value.blocks.some((block) => (block.type === 'image' || block.type === 'video') && block.mediaId === mediaId)) {
+        return { ...value, blocks: value.blocks.filter((block) => !((block.type === 'image' || block.type === 'video') && block.mediaId === mediaId)) };
+      }
+      return ensureCaptionText(appendMediaBlock(value, mediaId, kind));
+    });
   };
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])];
@@ -456,18 +556,27 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
   const sceneIssues = draft ? validateSceneForPublication(draft) : issues.filter((issue) => issue.sceneId === scene.id);
   const moveBlock = (from: number, to: number) => setDraft((value) => value ? { ...value, blocks: arrayMove(value.blocks, from, to) } : value);
   const isVideoLayout = draft.layout === 'fullscreen-video';
-  const allowsText = draft.layout === 'image-caption' || draft.layout === 'text-letter' || draft.layout === 'fullscreen-image' || draft.layout === 'split-images';
+  const allowsText = !isVideoLayout;
   const allowsImages = draft.layout !== 'text-letter' && !isVideoLayout;
   const allowsVideos = isVideoLayout;
   const blockLimit = maxBlocksForLayout(draft.layout, draft.collageFormat);
   const atBlockLimit = draft.blocks.length >= blockLimit;
   const selectedMediaIds = draft.blocks.flatMap((block) => block.type === 'image' || block.type === 'video' ? [block.mediaId] : []);
+  const collageImageSlots = draft.layout === 'photo-collage' ? collageSlotCount(resolveCollageFormat(draft.collageFormat)) : 0;
+  const atImageLimit = draft.layout === 'photo-collage' ? selectedMediaIds.length >= collageImageSlots : atBlockLimit;
+  const selectedImageBlocks = draft.blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image');
+  const reorderPhotos = (event: DragEndEvent) => {
+    if (!event.over || event.active.id === event.over.id) return;
+    setDraft((value) => value ? { ...value, blocks: reorderImageBlocks(value.blocks, String(event.active.id), String(event.over!.id)) } : value);
+  };
   const sceneMedia = media.filter((asset) => {
     const matchesScene = asset.sceneId === scene.id || selectedMediaIds.includes(asset.id);
     if (!matchesScene) return false;
     const kind = mediaKind(asset);
     return isVideoLayout ? kind === 'video' : kind === 'image';
   });
+  const unselectedSceneMedia = sceneMedia.filter((asset) => !selectedMediaIds.includes(asset.id));
+  const canReorderPhotos = !isVideoLayout && selectedImageBlocks.length > 1;
   const deleteMedia = async () => {
     if (!mediaToDelete || isDeletingMedia) return;
     setIsDeletingMedia(true);
@@ -502,7 +611,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
         <option value="photo-collage">Collage</option>
         <option value="text-letter">Lettera</option>
       </TextField>
-      {draft.layout === 'photo-collage' && <TextField select data-qa="collage-format" label="Formato collage" value={resolveCollageFormat(draft.collageFormat)} onChange={(event) => changeCollageFormat(event.target.value as CollageFormat)} SelectProps={{ native: true }} helperText="Scegli quante foto e come disporle. Le foto verticali e orizzontali vengono alternate automaticamente.">{COLLAGE_FORMAT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</TextField>}
+      {draft.layout === 'photo-collage' && <TextField select data-qa="collage-format" label="Formato collage" value={resolveCollageFormat(draft.collageFormat)} onChange={(event) => changeCollageFormat(event.target.value as CollageFormat)} SelectProps={{ native: true }} helperText="Scegli la griglia: puoi metterne meno del massimo (anche un numero dispari). Le foto verticali e orizzontali vengono alternate automaticamente.">{COLLAGE_FORMAT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</TextField>}
       <TextField
         label="Durata (secondi)"
         type="number"
@@ -522,32 +631,68 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
           <Typography fontWeight={700}>{isVideoLayout ? 'Video di questa scena' : 'Foto di questa scena'}</Typography>
           <Typography variant="caption" color="text.secondary">
             {draft.layout === 'photo-collage'
-              ? `Seleziona ${blockLimit} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${blockLimit}).`
+              ? `Seleziona da 1 a ${collageImageSlots} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${collageImageSlots}). Trascina le selezionate per riordinarle; puoi aggiungere anche un testo.`
               : isVideoLayout
                 ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena.'
-                : 'Le foto caricate qui restano disponibili solo in questa scena.'}
+                : canReorderPhotos
+                  ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
+                  : 'Le foto caricate qui restano disponibili solo in questa scena.'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))', gap: 1 }}>
-          {sceneMedia.map((asset) => {
-            const selectedIndex = selectedMediaIds.indexOf(asset.id);
-            const isSelected = selectedIndex !== -1;
-            const isVideo = mediaKind(asset) === 'video';
-            const orientation = asset.height > asset.width * 1.08 ? 'Verticale' : asset.width > asset.height * 1.08 ? 'Orizzontale' : 'Quadrata';
-            return <Box key={asset.id} sx={{ position: 'relative' }}>
-              <Button data-qa={`add-media-${asset.id}`} variant="outlined" size="small" disabled={atBlockLimit && !isSelected} onClick={() => addMedia(asset.id)} sx={{ width: '100%', p: .75, display: 'grid', gap: .5, justifyItems: 'stretch', borderColor: isSelected ? 'primary.main' : 'divider', bgcolor: isSelected ? 'rgba(171, 106, 122, .16)' : 'background.paper', boxShadow: isSelected ? '0 0 0 2px rgba(171, 106, 122, .18)' : 'none', '&:hover': { borderColor: 'primary.main', bgcolor: isSelected ? 'rgba(171, 106, 122, .22)' : 'rgba(171, 106, 122, .06)' } }}>
-                {isVideo
-                  ? <Box sx={{ width: '100%', aspectRatio: '1', borderRadius: 1, bgcolor: 'rgba(43, 31, 36, .92)', display: 'grid', placeItems: 'center', color: 'primary.contrastText', overflow: 'hidden' }}><Box component="video" src={apiUrl(`/media/${asset.id}/file`)} muted preload="metadata" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /></Box>
-                  : <Box component="img" src={apiUrl(`/media/${asset.id}/thumbnail`)} alt="" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1 }} />}
-                <Typography variant="caption" noWrap>{asset.originalFilename}</Typography>
-                <Typography variant="caption" color="text.secondary">{isVideo ? 'Video' : orientation}</Typography>
-                <Typography variant="caption" fontWeight={700}>{isSelected ? selectedMediaIds.length > 1 ? `Selezionata (${selectedIndex + 1}/${selectedMediaIds.length})` : 'Selezionata' : `Aggiungi alla scena`}</Typography>
-              </Button>
-              {isSelected && <Box data-qa={`selected-media-${asset.id}`} sx={{ position: 'absolute', left: 8, top: 8, px: .75, py: .25, borderRadius: 999, bgcolor: 'primary.main', color: 'primary.contrastText', fontSize: 11, fontWeight: 700, lineHeight: 1.4 }}>In scena</Box>}
-              <IconButton data-qa={`delete-media-${asset.id}`} aria-label={`Cancella ${mediaLabel} ${asset.originalFilename}`} size="small" color="error" onClick={() => setMediaToDelete(asset)} sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'background.paper', boxShadow: 1 }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
-            </Box>;
-          })}
-        </Box>
+        {canReorderPhotos ? (
+          <DndContext sensors={photoSensors} collisionDetection={closestCenter} onDragEnd={reorderPhotos}>
+            <SortableContext items={selectedImageBlocks.map((block) => block.id)} strategy={rectSortingStrategy}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))', gap: 1 }}>
+                {selectedImageBlocks.map((block, index) => {
+                  const asset = media.find((item) => item.id === block.mediaId) ?? sceneMedia.find((item) => item.id === block.mediaId);
+                  if (!asset) return null;
+                  return <SortableMediaLibraryCard
+                    key={block.id}
+                    id={block.id}
+                    asset={asset}
+                    selectedIndex={index}
+                    selectedCount={selectedImageBlocks.length}
+                    disabled={false}
+                    isVideo={false}
+                    mediaLabel={mediaLabel}
+                    onSelect={() => addMedia(asset.id)}
+                    onDelete={() => setMediaToDelete(asset)}
+                  />;
+                })}
+                {unselectedSceneMedia.map((asset) => (
+                  <MediaLibraryCard
+                    key={asset.id}
+                    asset={asset}
+                    selectedIndex={-1}
+                    selectedCount={selectedImageBlocks.length}
+                    disabled={atImageLimit}
+                    isVideo={false}
+                    mediaLabel={mediaLabel}
+                    onSelect={() => addMedia(asset.id)}
+                    onDelete={() => setMediaToDelete(asset)}
+                  />
+                ))}
+              </Box>
+            </SortableContext>
+          </DndContext>
+        ) : (
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))', gap: 1 }}>
+            {sceneMedia.map((asset) => {
+              const selectedIndex = selectedMediaIds.indexOf(asset.id);
+              return <MediaLibraryCard
+                key={asset.id}
+                asset={asset}
+                selectedIndex={selectedIndex}
+                selectedCount={selectedMediaIds.length}
+                disabled={atImageLimit && selectedIndex < 0}
+                isVideo={mediaKind(asset) === 'video'}
+                mediaLabel={mediaLabel}
+                onSelect={() => addMedia(asset.id)}
+                onDelete={() => setMediaToDelete(asset)}
+              />;
+            })}
+          </Box>
+        )}
       </Stack>}
       <Divider />
       {draft.blocks.map((block, index) => <BlockEditor key={block.id} block={block} onChange={(patch) => updateBlock(index, patch)} onRemove={() => setDraft((value) => value ? { ...value, blocks: value.blocks.filter((_, item) => item !== index) } : value)} onMoveUp={index ? () => moveBlock(index, index - 1) : undefined} onMoveDown={index < draft.blocks.length - 1 ? () => moveBlock(index, index + 1) : undefined} />)}

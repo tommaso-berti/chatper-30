@@ -10,12 +10,12 @@
 | player | `player-previous` / `player-next` | Navigazione scene |
 | player | `book-cover` / `book-open-gift` | Copertina e apertura del regalo |
 | player | `book-closing` / `book-reread` / `book-closing-index` | Pagina finale, rileggi e indice |
-| player | `book-chapter-opener` / `book-chapter-continue` | Apertura e avvio di un capitolo |
-| player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
+| player | `book-chapter-opener` / `book-chapter-continue` | Apertura capitolo (anche senza scene / senza «CAPITOLO N») e CTA Continua/Apri |
+| player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-caption` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5, testo overlay opzionale): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
 | player | `book-video-page` / `book-video` | Scena video fullscreen e elemento `<video>` |
 | player | `book-diptych-page` / `book-diptych-caption` | Due foto con annotazione opzionale in basso |
 | player | `book-caption-page` / `book-caption-image` / `book-caption-text` | Foto e annotazione |
-| player | `book-index-toggle` / `book-index` | Indice discreto dei capitoli |
+| player | `book-index-toggle` / `book-index` | Indice discreto: titolo; numero solo se il capitolo ha scene |
 | player | `book-progress-chapter` / `book-progress-pages` | Avanzamento del percorso guidato |
 | admin | `admin-login` | Avvio login Auth0 |
 | admin | `story-editor` | Contenitore editor |
@@ -25,7 +25,7 @@
 | admin | `story-cover-image` / `upload-story-cover` / `remove-story-cover` | Foto della pagina “Apri il tuo regalo” |
 | admin | `create-chapter` / `create-scene` | Creazione contenuti |
 | admin | `confirm-delete` | Conferma cancellazione bozza |
-| admin | `scene-editor` / `media-library` | Composizione e media della scena corrente |
+| admin | `scene-editor` / `media-library` / `add-media-{id}` | Composizione e media della scena; con 2+ foto selezionate si trascinano nella stessa griglia per riordinarle |
 | admin | `upload-image` / `upload-video` | Upload foto o video nella scena |
 | admin | `video-block-editor` / `video-block-preview` | Blocco video selezionato in editor |
 | admin | `open-gallery` / `admin-gallery` | Apertura e contenitore galleria media |

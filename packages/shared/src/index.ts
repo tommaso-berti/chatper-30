@@ -5,17 +5,18 @@ export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'fullscree
 export const collageFormatSchema = z.enum(['2x2', '2x3', '3x2', '3x3', '4x2', '5x5']);
 export const mediaVariantSchema = z.enum(['thumbnail', 'medium', 'large']);
 export const mediaKindSchema = z.enum(['image', 'video']);
-export const MAX_SCENE_BLOCKS = 25;
+export const MAX_SCENE_BLOCKS = 28;
+export const COLLAGE_MAX_TEXT_BLOCKS = 3;
 export const MIN_SCENE_DURATION_MS = 3000;
 export const MAX_SCENE_DURATION_MS = 300000;
 export const DEFAULT_COLLAGE_FORMAT = '3x3' as const satisfies z.infer<typeof collageFormatSchema>;
 export const COLLAGE_FORMAT_OPTIONS = [
-  { value: '2x2', label: '2×2 · 4 foto', columns: 2, rows: 2 },
-  { value: '2x3', label: '2×3 · 6 foto', columns: 2, rows: 3 },
-  { value: '3x2', label: '3×2 · 6 foto', columns: 3, rows: 2 },
-  { value: '3x3', label: '3×3 · 9 foto', columns: 3, rows: 3 },
-  { value: '4x2', label: '4×2 · 8 foto', columns: 4, rows: 2 },
-  { value: '5x5', label: '5×5 · 25 foto', columns: 5, rows: 5 }
+  { value: '2x2', label: '2×2 · fino a 4 foto', columns: 2, rows: 2 },
+  { value: '2x3', label: '2×3 · fino a 6 foto', columns: 2, rows: 3 },
+  { value: '3x2', label: '3×2 · fino a 6 foto', columns: 3, rows: 2 },
+  { value: '3x3', label: '3×3 · fino a 9 foto', columns: 3, rows: 3 },
+  { value: '4x2', label: '4×2 · fino a 8 foto', columns: 4, rows: 2 },
+  { value: '5x5', label: '5×5 · fino a 25 foto', columns: 5, rows: 5 }
 ] as const;
 
 export const imageBlockSchema = z.object({
@@ -154,7 +155,9 @@ export function resolveCollageFormat(format?: CollageFormat | null): CollageForm
 }
 
 export function maxBlocksForLayout(layout: SceneLayout, collageFormat?: CollageFormat): number {
-  if (layout === 'photo-collage') return collageSlotCount(resolveCollageFormat(collageFormat));
+  if (layout === 'photo-collage') {
+    return Math.min(MAX_SCENE_BLOCKS, collageSlotCount(resolveCollageFormat(collageFormat)) + COLLAGE_MAX_TEXT_BLOCKS);
+  }
   if (layout === 'fullscreen-video') return 1;
   return 4;
 }
@@ -171,13 +174,15 @@ export function validateSceneForPublication(scene: DraftScene): PublishIssue[] {
   if (scene.layout === 'split-images') return images === 2 && videos === 0 ? [] : [issue('richiede esattamente due foto')];
   if (scene.layout === 'photo-collage') {
     const slots = collageSlotCount(resolveCollageFormat(scene.collageFormat));
-    return images === slots && texts === 0 && videos === 0 ? [] : [issue(`richiede esattamente ${slots} foto`)];
+    return images >= 1 && images <= slots && texts <= COLLAGE_MAX_TEXT_BLOCKS && videos === 0
+      ? []
+      : [issue(`richiede da 1 a ${slots} foto (testo opzionale)`)];
   }
   return images === 0 && videos === 0 && texts >= 1 ? [] : [issue('richiede almeno un testo e nessuna foto')];
 }
 
-export function validatePublication(scenes: DraftScene[]): PublishIssue[] {
+export function validatePublication(scenes: DraftScene[], chapterCount = 0): PublishIssue[] {
   const visible = scenes.filter((scene) => !scene.isHidden);
-  if (!visible.length) return [{ code: 'NO_VISIBLE_SCENES', message: 'Aggiungi almeno una scena visibile prima di pubblicare.' }];
+  if (!visible.length && chapterCount <= 0) return [{ code: 'NO_VISIBLE_SCENES', message: 'Aggiungi almeno un capitolo o una scena visibile prima di pubblicare.' }];
   return visible.flatMap(validateSceneForPublication);
 }
