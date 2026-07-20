@@ -56,7 +56,7 @@ export const chapterSchema = z.object({
   id: z.string(),
   storyId: z.string(),
   title: z.string().min(1).max(100),
-  subtitle: z.string().max(180).default(''),
+  subtitle: z.string().max(400).default(''),
   order: z.number().int().nonnegative(),
   createdAt: z.string(),
   updatedAt: z.string()
@@ -99,7 +99,7 @@ export const playbackStorySchema = z.object({
 });
 
 export const unlockRequestSchema = z.object({ storySlug: z.string().regex(/^[a-z0-9-]+$/), pin: z.string().regex(/^\d{6,12}$/) });
-export const createChapterSchema = z.object({ title: z.string().min(1).max(100), subtitle: z.string().max(180).default('') });
+export const createChapterSchema = z.object({ title: z.string().min(1).max(100), subtitle: z.string().max(400).default('') });
 export const updateChapterSchema = createChapterSchema.partial();
 export const updateStorySchema = z.object({
   title: z.string().min(1).max(100).optional(),

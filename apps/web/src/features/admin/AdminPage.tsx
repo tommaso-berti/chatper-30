@@ -34,10 +34,14 @@ function blockUsesMedia(block: ContentBlock, mediaId: string) {
 }
 
 function normalizeBlocksForLayout(layout: Scene['layout'], blocks: ContentBlock[], collageFormat?: CollageFormat): ContentBlock[] {
-  if (layout === 'cover' || layout === 'fullscreen-image') return blocks.filter((block) => block.type === 'image').slice(0, 1);
+  if (layout === 'cover') return blocks.filter((block) => block.type === 'image').slice(0, 1);
+  if (layout === 'fullscreen-image' || layout === 'image-caption') {
+    return [...blocks.filter((block) => block.type === 'image').slice(0, 1), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
+  }
   if (layout === 'fullscreen-video') return blocks.filter((block) => block.type === 'video').slice(0, 1);
-  if (layout === 'image-caption') return [...blocks.filter((block) => block.type === 'image').slice(0, 1), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
-  if (layout === 'split-images') return blocks.filter((block) => block.type === 'image').slice(0, 2);
+  if (layout === 'split-images') {
+    return [...blocks.filter((block) => block.type === 'image').slice(0, 2), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
+  }
   if (layout === 'photo-collage') return blocks.filter((block) => block.type === 'image').slice(0, maxBlocksForLayout(layout, collageFormat));
   return blocks.filter((block) => block.type === 'text');
 }
@@ -452,7 +456,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
   const sceneIssues = draft ? validateSceneForPublication(draft) : issues.filter((issue) => issue.sceneId === scene.id);
   const moveBlock = (from: number, to: number) => setDraft((value) => value ? { ...value, blocks: arrayMove(value.blocks, from, to) } : value);
   const isVideoLayout = draft.layout === 'fullscreen-video';
-  const allowsText = draft.layout === 'image-caption' || draft.layout === 'text-letter';
+  const allowsText = draft.layout === 'image-caption' || draft.layout === 'text-letter' || draft.layout === 'fullscreen-image' || draft.layout === 'split-images';
   const allowsImages = draft.layout !== 'text-letter' && !isVideoLayout;
   const allowsVideos = isVideoLayout;
   const blockLimit = maxBlocksForLayout(draft.layout, draft.collageFormat);
@@ -562,7 +566,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
 
 function BlockEditor({ block, onChange, onRemove, onMoveUp, onMoveDown }: { block: ContentBlock; onChange: (patch: Partial<ContentBlock>) => void; onRemove: () => void; onMoveUp?: () => void; onMoveDown?: () => void }) {
   const actions = <Stack direction="row"><IconButton size="small" aria-label="Sposta blocco su" disabled={!onMoveUp} onClick={onMoveUp}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton><IconButton size="small" aria-label="Sposta blocco giù" disabled={!onMoveDown} onClick={onMoveDown}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton><Button size="small" color="inherit" onClick={onRemove}>Rimuovi</Button></Stack>;
-  if (block.type === 'image') return <Paper data-qa="image-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Immagine selezionata</Typography>{actions}</Stack><TextField fullWidth size="small" label="Descrizione accessibilità" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} helperText="Opzionale. L’annotazione visibile si scrive nel blocco Testo sotto." /><Typography variant="caption">Punto focale orizzontale</Typography><Slider value={block.focalPoint.x * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, x: Number(value) / 100 } })} /><Typography variant="caption">Punto focale verticale</Typography><Slider value={block.focalPoint.y * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, y: Number(value) / 100 } })} /><Typography variant="caption" color="text.secondary">Su «Foto e annotazione» la foto si vede intera a tutto schermo. Il punto focale serve quando un layout ritaglia (fullscreen / foto a pagina).</Typography></Stack></Paper>;
+  if (block.type === 'image') return <Paper data-qa="image-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={.75}><Stack direction="row" justifyContent="space-between" alignItems="center"><Typography>Immagine selezionata</Typography>{actions}</Stack><Stack direction="row" spacing={2}><Box sx={{ flex: 1 }}><Typography variant="caption">Focale X</Typography><Slider size="small" value={block.focalPoint.x * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, x: Number(value) / 100 } })} /></Box><Box sx={{ flex: 1 }}><Typography variant="caption">Focale Y</Typography><Slider size="small" value={block.focalPoint.y * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, y: Number(value) / 100 } })} /></Box></Stack></Stack></Paper>;
   if (block.type === 'video') return <Paper data-qa="video-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Video selezionato</Typography>{actions}</Stack><Box component="video" data-qa="video-block-preview" src={apiUrl(`/media/${block.mediaId}/file`)} controls playsInline muted sx={{ width: '100%', maxHeight: 280, borderRadius: 1, background: '#171315' }} /><TextField fullWidth size="small" label="Descrizione" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} /></Stack></Paper>;
-  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between"><Typography>Annotazione</Typography>{actions}</Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Testo sull’immagine" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} helperText="Compare in basso sulla foto, senza bisogno di clic." /></Paper>;
+  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between"><Typography>Annotazione</Typography>{actions}</Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Testo sull’immagine" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} helperText="Compare in basso sulla foto (anche su fullscreen e due foto), senza bisogno di clic." /></Paper>;
 }

@@ -27,6 +27,25 @@ describe('viewer and scene contracts', () => {
   it('requires useful blocks for every visible layout before publication', () => {
     expect(validatePublication([{ id: 'scene-1', isHidden: false, layout: 'split-images', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }] }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-2', isHidden: false, layout: 'image-caption', blocks: [{ id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } }, { id: 'text-1', type: 'text', body: 'Ciao', placement: 'bottom-left' }] }])).toEqual([]);
+    expect(validatePublication([{
+      id: 'scene-split-caption',
+      isHidden: false,
+      layout: 'split-images',
+      blocks: [
+        { id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } },
+        { id: 'image-2', type: 'image', mediaId: 'media-2', alt: '', focalPoint: { x: .5, y: .5 } },
+        { id: 'text-1', type: 'text', body: 'Due foto', placement: 'bottom-left' }
+      ]
+    }])).toEqual([]);
+    expect(validatePublication([{
+      id: 'scene-fullscreen-caption',
+      isHidden: false,
+      layout: 'fullscreen-image',
+      blocks: [
+        { id: 'image-1', type: 'image', mediaId: 'media-1', alt: '', focalPoint: { x: .5, y: .5 } },
+        { id: 'text-1', type: 'text', body: 'Fullscreen', placement: 'bottom-left' }
+      ]
+    }])).toEqual([]);
     const collageBlocks = Array.from({ length: 25 }, (_, index) => ({ id: `image-${index}`, type: 'image' as const, mediaId: `media-${index}`, alt: '', focalPoint: { x: .5, y: .5 } }));
     expect(validatePublication([{ id: 'scene-3', isHidden: false, layout: 'photo-collage', blocks: collageBlocks.slice(0, 8) }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-4', isHidden: false, layout: 'photo-collage', blocks: collageBlocks.slice(0, 9) }])).toEqual([]);

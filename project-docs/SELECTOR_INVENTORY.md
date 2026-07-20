@@ -13,6 +13,8 @@
 | player | `book-chapter-opener` / `book-chapter-continue` | Apertura e avvio di un capitolo |
 | player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
 | player | `book-video-page` / `book-video` | Scena video fullscreen e elemento `<video>` |
+| player | `book-diptych-page` / `book-diptych-caption` | Due foto con annotazione opzionale in basso |
+| player | `book-caption-page` / `book-caption-image` / `book-caption-text` | Foto e annotazione |
 | player | `book-index-toggle` / `book-index` | Indice discreto dei capitoli |
 | player | `book-progress-chapter` / `book-progress-pages` | Avanzamento del percorso guidato |
 | admin | `admin-login` | Avvio login Auth0 |
