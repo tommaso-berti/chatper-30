@@ -53,11 +53,16 @@ export const sceneSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string()
 });
+export const chapterTravelSchema = z.object({
+  year: z.number().int().min(1900).max(2100),
+  place: z.string().min(1).max(80).nullable().default(null)
+});
 export const chapterSchema = z.object({
   id: z.string(),
   storyId: z.string(),
   title: z.string().min(1).max(100),
   subtitle: z.string().max(400).default(''),
+  travel: chapterTravelSchema.nullable().default(null),
   order: z.number().int().nonnegative(),
   createdAt: z.string(),
   updatedAt: z.string()
@@ -95,12 +100,16 @@ export const playbackStorySchema = z.object({
   version: z.number().int().positive(),
   story: storySchema.pick({ slug: true, title: true, subtitle: true, dedication: true, coverImage: true, defaultSceneDurationMs: true }),
   publishedAt: z.string().nullable().optional(),
-  chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, order: true })),
+  chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, travel: true, order: true })),
   scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, collageFormat: true, blocks: true, durationMs: true }))
 });
 
 export const unlockRequestSchema = z.object({ storySlug: z.string().regex(/^[a-z0-9-]+$/), pin: z.string().regex(/^\d{6,12}$/) });
-export const createChapterSchema = z.object({ title: z.string().min(1).max(100), subtitle: z.string().max(400).default('') });
+export const createChapterSchema = z.object({
+  title: z.string().min(1).max(100),
+  subtitle: z.string().max(400).default(''),
+  travel: chapterTravelSchema.nullable().default(null)
+});
 export const updateChapterSchema = createChapterSchema.partial();
 export const updateStorySchema = z.object({
   title: z.string().min(1).max(100).optional(),
@@ -129,6 +138,7 @@ export const publishIssueSchema = z.object({ sceneId: z.string().optional(), cod
 export type PublishIssue = z.infer<typeof publishIssueSchema>;
 export type Story = z.infer<typeof storySchema>;
 export type StoryCoverImage = z.infer<typeof storyCoverImageSchema>;
+export type ChapterTravel = z.infer<typeof chapterTravelSchema>;
 export type Chapter = z.infer<typeof chapterSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
 export type SceneLayout = z.infer<typeof sceneLayoutSchema>;

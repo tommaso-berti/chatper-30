@@ -8,8 +8,14 @@ export const toStory = (value: DbStory) => ({
   updatedAt: value.updatedAt.toISOString(), publishedAt: value.publishedAt?.toISOString() ?? null
 });
 export const toChapter = (value: DbChapter) => ({
-  id: value._id, storyId: value.storyId, title: value.title, subtitle: value.subtitle, order: value.order,
-  createdAt: value.createdAt.toISOString(), updatedAt: value.updatedAt.toISOString()
+  id: value._id,
+  storyId: value.storyId,
+  title: value.title,
+  subtitle: value.subtitle,
+  travel: value.travel ?? null,
+  order: value.order,
+  createdAt: value.createdAt.toISOString(),
+  updatedAt: value.updatedAt.toISOString()
 });
 export const toScene = (value: DbScene) => ({
   id: value._id, chapterId: value.chapterId, order: value.order, layout: value.layout,

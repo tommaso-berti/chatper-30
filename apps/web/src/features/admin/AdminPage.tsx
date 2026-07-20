@@ -1,5 +1,5 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, List, ListItemButton, Paper, Slider, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, IconButton, List, ListItemButton, Paper, Slider, Stack, Switch, TextField, Typography } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
@@ -28,6 +28,11 @@ type DeleteTarget = { type: 'chapter' | 'scene'; id: string; label: string } | n
 
 function mediaKind(asset: MediaAsset) {
   return asset.kind ?? (asset.mimeType.startsWith('video/') ? 'video' : 'image');
+}
+
+function travelBadge(chapter: Chapter) {
+  if (!chapter.travel) return null;
+  return chapter.travel.place ? `${chapter.travel.year} · ${chapter.travel.place}` : String(chapter.travel.year);
 }
 
 function blockUsesMedia(block: ContentBlock, mediaId: string) {
@@ -312,7 +317,10 @@ export function AdminPage() {
       {data.issues.length > 0 && <AutoDismissAlert data-qa="publish-issues" severity="warning" messageKey={data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>{data.issues.length} problemi da correggere prima di pubblicare.</AutoDismissAlert>}
     </Stack>
     <Box sx={{ minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '320px minmax(200px, .5fr) minmax(360px, 1.6fr)' }, gap: 2, alignItems: 'stretch' }}>
-      <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Capitoli</Typography><IconButton data-qa="create-chapter" aria-label="Nuovo capitolo" onClick={() => createChapter.mutate()}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('chapters', event)}><SortableContext items={data.chapters.map((chapter) => chapter.id)} strategy={verticalListSortingStrategy}><List disablePadding>{data.chapters.map((chapter) => <SortableRow key={chapter.id} id={chapter.id}><ListItemButton selected={chapter.id === selectedChapter} onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }} sx={{ borderRadius: 2, mb: .5 }}><Stack width="100%"><Stack direction="row" justifyContent="space-between"><Typography fontWeight={700}>{chapter.title}</Typography><Stack direction="row"><IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton><IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack>{chapter.subtitle && <Typography variant="caption" color="text.secondary">{chapter.subtitle}</Typography>}</Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
+      <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Capitoli</Typography><IconButton data-qa="create-chapter" aria-label="Nuovo capitolo" onClick={() => createChapter.mutate()}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('chapters', event)}><SortableContext items={data.chapters.map((chapter) => chapter.id)} strategy={verticalListSortingStrategy}><List disablePadding>{data.chapters.map((chapter) => {
+        const badge = travelBadge(chapter);
+        return <SortableRow key={chapter.id} id={chapter.id}><ListItemButton selected={chapter.id === selectedChapter} onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }} sx={{ borderRadius: 2, mb: .5 }}><Stack width="100%" spacing={.35}><Stack direction="row" justifyContent="space-between" alignItems="flex-start"><Typography fontWeight={700}>{chapter.title}</Typography><Stack direction="row"><IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton><IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack>{badge && <Chip data-qa={`chapter-travel-badge-${chapter.id}`} size="small" label={badge} sx={{ alignSelf: 'flex-start', height: 22 }} />}{!badge && chapter.subtitle && <Typography variant="caption" color="text.secondary" noWrap>{chapter.subtitle}</Typography>}</Stack></ListItemButton></SortableRow>;
+      })}</List></SortableContext></DndContext></Box></Paper>
       <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
       <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
     </Box>
@@ -332,8 +340,61 @@ export function AdminPage() {
 function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Chapter; onClose: () => void; onSaved: (chapter: Chapter) => void; onError: (error: unknown) => void }) {
   const [draft, setDraft] = useState(chapter);
   useEffect(() => setDraft(chapter), [chapter]);
-  const save = async () => { if (!draft) return; try { onSaved(await api<Chapter>(`/admin/chapters/${draft.id}`, { method: 'PATCH', body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle }) })); onClose(); } catch (error) { onError(error); } };
-  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." slotProps={{ htmlInput: { maxLength: 400 } }} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
+  const travelEnabled = Boolean(draft?.travel);
+  const travelYear = draft?.travel?.year ?? new Date().getFullYear();
+  const travelPlace = draft?.travel?.place ?? '';
+  const save = async () => {
+    if (!draft) return;
+    const travel = draft.travel
+      ? { year: draft.travel.year, place: draft.travel.place?.trim() || null }
+      : null;
+    try {
+      onSaved(await api<Chapter>(`/admin/chapters/${draft.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle, travel })
+      }));
+      onClose();
+    } catch (error) {
+      onError(error);
+    }
+  };
+  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+    <TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} />
+    <TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." slotProps={{ htmlInput: { maxLength: 400 } }} />
+    <FormControlLabel
+      control={<Switch data-qa="chapter-travel-toggle" checked={travelEnabled} onChange={(_, checked) => draft && setDraft({
+        ...draft,
+        travel: checked ? { year: travelYear, place: travelPlace.trim() || null } : null
+      })} />}
+      label="Sezione viaggi"
+    />
+    {travelEnabled && <>
+      <TextField
+        data-qa="chapter-travel-year"
+        label="Anno"
+        type="number"
+        value={travelYear}
+        onChange={(event) => draft && setDraft({
+          ...draft,
+          travel: { year: Number(event.target.value) || travelYear, place: draft.travel?.place ?? null }
+        })}
+        slotProps={{ htmlInput: { min: 1900, max: 2100 } }}
+        helperText="Ordina i capitoli in lista per anno e luogo: l’ordine di lettura segue la lista."
+      />
+      <TextField
+        data-qa="chapter-travel-place"
+        label="Luogo"
+        value={travelPlace}
+        onChange={(event) => draft && setDraft({
+          ...draft,
+          travel: { year: draft.travel?.year ?? travelYear, place: event.target.value || null }
+        })}
+        helperText="Lascia vuoto per l’apertura dell’anno; inserisci un luogo per il sotto-capitolo."
+        slotProps={{ htmlInput: { maxLength: 80 } }}
+      />
+    </>
+    }
+  </Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
 }
 
 function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }: {

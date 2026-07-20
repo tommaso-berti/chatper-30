@@ -1,4 +1,4 @@
-import type { CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout, StoryCoverImage } from '@capitolo30/shared';
+import type { ChapterTravel, CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout, StoryCoverImage } from '@capitolo30/shared';
 
 export type DbStory = {
   _id: string;
@@ -14,7 +14,16 @@ export type DbStory = {
   updatedAt: Date;
   publishedAt: Date | null;
 };
-export type DbChapter = { _id: string; storyId: string; title: string; subtitle: string; order: number; createdAt: Date; updatedAt: Date };
+export type DbChapter = {
+  _id: string;
+  storyId: string;
+  title: string;
+  subtitle: string;
+  travel?: ChapterTravel | null;
+  order: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
 export type DbScene = {
   _id: string;
   chapterId: string;

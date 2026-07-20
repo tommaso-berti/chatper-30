@@ -17,7 +17,57 @@ type BookPage =
   | { kind: 'chapter'; chapter: ChapterGroup; chapterIndex: number }
   | { kind: 'scene'; chapter: ChapterGroup; chapterIndex: number; scene: PlaybackScene; sceneIndex: number }
   | { kind: 'closing' };
+type IndexEntry =
+  | { kind: 'chapter'; chapter: ChapterGroup; chapterIndex: number }
+  | {
+      kind: 'year';
+      year: number;
+      yearChapter?: ChapterGroup;
+      yearChapterIndex?: number;
+      places: Array<{ chapter: ChapterGroup; chapterIndex: number }>;
+    };
 type PlayerImage = { mediaId: string; alt: string; focalPoint: { x: number; y: number } };
+
+function buildIndexEntries(groups: ChapterGroup[]): IndexEntry[] {
+  const entries: IndexEntry[] = [];
+  let index = 0;
+  while (index < groups.length) {
+    const chapter = groups[index];
+    if (!chapter.travel) {
+      entries.push({ kind: 'chapter', chapter, chapterIndex: index });
+      index += 1;
+      continue;
+    }
+    const travelBlock: Array<{ chapter: ChapterGroup; chapterIndex: number }> = [];
+    while (index < groups.length && groups[index].travel) {
+      travelBlock.push({ chapter: groups[index], chapterIndex: index });
+      index += 1;
+    }
+    const yearOrder: number[] = [];
+    const byYear = new Map<number, Array<{ chapter: ChapterGroup; chapterIndex: number }>>();
+    for (const item of travelBlock) {
+      const year = item.chapter.travel!.year;
+      if (!byYear.has(year)) {
+        yearOrder.push(year);
+        byYear.set(year, []);
+      }
+      byYear.get(year)!.push(item);
+    }
+    for (const year of yearOrder) {
+      const items = byYear.get(year)!;
+      const yearOpener = items.find((item) => item.chapter.travel?.place == null);
+      const places = items.filter((item) => item.chapter.travel?.place != null);
+      entries.push({
+        kind: 'year',
+        year,
+        yearChapter: yearOpener?.chapter,
+        yearChapterIndex: yearOpener?.chapterIndex,
+        places
+      });
+    }
+  }
+  return entries;
+}
 
 function imageBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image'); }
 function videoBlocks(blocks: ContentBlock[]) { return blocks.filter((block): block is Extract<ContentBlock, { type: 'video' }> => block.type === 'video'); }
@@ -851,8 +901,9 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
     const entries = playback.scenes.map((scene, sceneIndex) => ({ scene, sceneIndex }));
     const known = playback.chapters.map((chapter) => ({ ...chapter, scenes: entries.filter((entry) => entry.scene.chapterId === chapter.id) }));
     const orphans = entries.filter((entry) => !playback.chapters.some((chapter) => chapter.id === entry.scene.chapterId));
-    return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', order: known.length, scenes: orphans }] : known;
+    return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', travel: null, order: known.length, scenes: orphans }] : known;
   }, [playback.chapters, playback.scenes]);
+  const indexEntries = useMemo(() => buildIndexEntries(groups), [groups]);
   const pages = useMemo<BookPage[]>(() => {
     const content = groups.flatMap((chapter, chapterIndex) => [{ kind: 'chapter' as const, chapter, chapterIndex }, ...chapter.scenes.map(({ scene, sceneIndex }) => ({ kind: 'scene' as const, chapter, chapterIndex, scene, sceneIndex }))]);
     return content.length ? [...content, { kind: 'closing' as const }] : content;
@@ -1047,9 +1098,33 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
       <Box data-qa="book-index">
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
-      <List data-qa="book-index-list">{groups.map((chapter, chapterIndex) => {
-        const chapterNumber = chapterDisplayNumber(groups, chapter.id);
-        return <ListItemButton key={chapter.id} data-qa="book-index-chapter" selected={!isClosing && chapterIndex === currentChapterIndex} onClick={() => goToChapter(chapter.id)} sx={{ borderRadius: 2, mb: .5 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={chapter.title} slotProps={{ primary: { fontWeight: 700 } }} /></ListItemButton>;
+      <List data-qa="book-index-list">{indexEntries.map((entry) => {
+        if (entry.kind === 'chapter') {
+          const chapterNumber = chapterDisplayNumber(groups, entry.chapter.id);
+          return <ListItemButton key={entry.chapter.id} data-qa="book-index-chapter" selected={!isClosing && entry.chapterIndex === currentChapterIndex} onClick={() => goToChapter(entry.chapter.id)} sx={{ borderRadius: 2, mb: .5, py: 1.35, minHeight: 52 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={entry.chapter.title} slotProps={{ primary: { fontWeight: 700 } }} /></ListItemButton>;
+        }
+        const yearSelected = !isClosing && (
+          entry.yearChapterIndex === currentChapterIndex
+          || entry.places.some((place) => place.chapterIndex === currentChapterIndex)
+        );
+        const yearTargetId = entry.yearChapter?.id ?? entry.places[0]?.chapter.id;
+        return <Box key={`year-${entry.year}-${entry.yearChapter?.id ?? entry.places[0]?.chapter.id ?? 'empty'}`} sx={{ mb: .75 }}>
+          <ListItemButton
+            data-qa="book-index-year"
+            selected={yearSelected && entry.yearChapterIndex === currentChapterIndex}
+            disabled={!yearTargetId}
+            onClick={() => yearTargetId && goToChapter(yearTargetId)}
+            sx={{ borderRadius: 2, mb: .25, py: 1.4, minHeight: 54, background: yearSelected ? 'rgba(169,107,120,.1)' : 'transparent' }}
+          >
+            <Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700, letterSpacing: '.04em' }}>{entry.year}</Typography>
+            <ListItemText primary={entry.yearChapter?.title ?? String(entry.year)} slotProps={{ primary: { fontWeight: 700, fontFamily: 'Cormorant Garamond, serif', fontSize: '1.35rem' } }} />
+          </ListItemButton>
+          {entry.places.map((place) => {
+            const chapterNumber = chapterDisplayNumber(groups, place.chapter.id);
+            const placeLabel = place.chapter.travel?.place ?? place.chapter.title;
+            return <ListItemButton key={place.chapter.id} data-qa="book-index-place" selected={!isClosing && place.chapterIndex === currentChapterIndex} onClick={() => goToChapter(place.chapter.id)} sx={{ borderRadius: 2, mb: .25, ml: 2, py: 1.25, minHeight: 48 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={placeLabel} slotProps={{ primary: { fontWeight: 600 } }} /></ListItemButton>;
+          })}
+        </Box>;
       })}</List>
       </Box>
     </Drawer>

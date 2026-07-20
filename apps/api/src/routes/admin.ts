@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { createChapterSchema, createSceneSchema, DEFAULT_COLLAGE_FORMAT, reorderSchema, updateChapterSchema, updatePinSchema, updateSceneSchema, updateStorySchema, validatePublication, type PlaybackStory, type PublishIssue } from '@capitolo30/shared';
+import { createChapterSchema, createSceneSchema, DEFAULT_COLLAGE_FORMAT, playbackStorySchema, reorderSchema, updateChapterSchema, updatePinSchema, updateSceneSchema, updateStorySchema, validatePublication, type PlaybackStory, type PublishIssue } from '@capitolo30/shared';
 import { getDb } from '../db/mongo.js';
 import type { DbChapter, DbMedia, DbPublication, DbScene, DbStory } from '../db/models.js';
 import { toChapter, toMedia, toScene, toStory } from '../services/serializers.js';
@@ -10,6 +10,11 @@ import { createImageVariants, isVideoMime, removeMediaFiles, storeVideoAsset } f
 const now = () => new Date();
 const failure = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode });
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** Hash del contenuto: ignora version/publishedAt e normalizza lo snapshot (es. travel assente → null). */
+const contentDigest = (playback: PlaybackStory) => {
+  const normalized = playbackStorySchema.parse(playback);
+  return digest({ ...normalized, version: 0, publishedAt: null });
+};
 
 function requireOwner(request: FastifyRequest) {
   if (request.session.user?.role !== 'owner') throw failure('ADMIN_ACCESS_REQUIRED', 401);
@@ -70,7 +75,7 @@ async function composePublication(story: DbStory) {
       issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: block.type === 'video' ? 'contiene un video non disponibile per questa storia' : 'contiene una foto non disponibile per questa storia' });
     }
   }
-  const playback: PlaybackStory = {
+  const playback = playbackStorySchema.parse({
     version: 1,
     story: {
       slug: story.slug,
@@ -83,8 +88,8 @@ async function composePublication(story: DbStory) {
     publishedAt: story.publishedAt?.toISOString() ?? null,
     chapters,
     scenes: visibleScenes
-  };
-  return { playback, issues, mediaIds, contentHash: digest({ ...playback, version: 0 }) };
+  });
+  return { playback, issues, mediaIds, contentHash: contentDigest(playback) };
 }
 
 async function backfillMediaSceneIds(scenes: DbScene[], media: DbMedia[]) {
@@ -115,7 +120,7 @@ async function editorPayload(story: DbStory) {
   ]);
   const scopedMedia = await backfillMediaSceneIds(scenes, media);
   const draft = await composePublication(story);
-  const previousHash = latest ? (latest.contentHash ?? digest({ ...(latest.playback as PlaybackStory), version: 0 })) : null;
+  const previousHash = latest ? contentDigest(latest.playback as PlaybackStory) : null;
   return {
     story: toStory(story), chapters: chapters.map(toChapter), scenes: scenes.map(toScene), media: scopedMedia.map(toMedia),
     publication: latest ? { version: latest.version, publishedAt: latest.createdAt.toISOString() } : null,
@@ -309,11 +314,20 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const draft = await composePublication(story);
     if (draft.issues.length) return reply.code(422).send({ code: 'PUBLISH_VALIDATION_FAILED', issues: draft.issues });
     const previous = await getDb().collection<DbPublication>('story_publications').findOne({ storyId: story._id }, { sort: { version: -1 } });
-    if (previous && (previous.contentHash ?? digest({ ...(previous.playback as PlaybackStory), version: 0 })) === draft.contentHash) return { version: previous.version, publishedAt: previous.createdAt.toISOString(), unchanged: true };
+    if (previous && contentDigest(previous.playback as PlaybackStory) === draft.contentHash) return { version: previous.version, publishedAt: previous.createdAt.toISOString(), unchanged: true };
     const version = (previous?.version ?? 0) + 1;
-    const publication: DbPublication = { _id: randomUUID(), storyId: story._id, version, mediaIds: draft.mediaIds, contentHash: draft.contentHash, createdAt: now(), playback: { ...draft.playback, version } };
+    const createdAt = now();
+    const publication: DbPublication = {
+      _id: randomUUID(),
+      storyId: story._id,
+      version,
+      mediaIds: draft.mediaIds,
+      contentHash: draft.contentHash,
+      createdAt,
+      playback: { ...draft.playback, version, publishedAt: createdAt.toISOString() }
+    };
     await getDb().collection<DbPublication>('story_publications').insertOne(publication);
-    await getDb().collection<DbStory>('stories').updateOne({ _id: story._id }, { $set: { status: 'published', publishedAt: publication.createdAt } });
-    return { version, publishedAt: publication.createdAt.toISOString(), unchanged: false };
+    await getDb().collection<DbStory>('stories').updateOne({ _id: story._id }, { $set: { status: 'published', publishedAt: createdAt } });
+    return { version, publishedAt: createdAt.toISOString(), unchanged: false };
   });
 }

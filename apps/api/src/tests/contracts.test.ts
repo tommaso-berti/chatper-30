@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentBlockSchema, storyCoverImageSchema, unlockRequestSchema, updateStorySchema, validatePublication } from '@capitolo30/shared';
+import { contentBlockSchema, createChapterSchema, playbackStorySchema, storyCoverImageSchema, unlockRequestSchema, updateChapterSchema, updateStorySchema, validatePublication } from '@capitolo30/shared';
 
 describe('viewer and scene contracts', () => {
   it('accepts a valid six digit viewer PIN and story slug', () => {
@@ -22,6 +22,40 @@ describe('viewer and scene contracts', () => {
     });
     expect(updateStorySchema.parse({ coverImage: null })).toEqual({ coverImage: null });
     expect(() => updateStorySchema.parse({ coverImage: { mediaId: '', alt: '' } })).toThrow();
+  });
+
+  it('accepts travel metadata on chapters and defaults missing travel to null', () => {
+    expect(createChapterSchema.parse({ title: '2019', subtitle: '' })).toEqual({ title: '2019', subtitle: '', travel: null });
+    expect(createChapterSchema.parse({ title: 'Roma', subtitle: 'Un weekend', travel: { year: 2019, place: 'Roma' } })).toEqual({
+      title: 'Roma',
+      subtitle: 'Un weekend',
+      travel: { year: 2019, place: 'Roma' }
+    });
+    expect(createChapterSchema.parse({ title: '2019', subtitle: '', travel: { year: 2019, place: null } })).toEqual({
+      title: '2019',
+      subtitle: '',
+      travel: { year: 2019, place: null }
+    });
+    expect(updateChapterSchema.parse({ travel: null })).toEqual({ travel: null });
+    expect(updateChapterSchema.parse({ travel: { year: 2020, place: 'Parigi' } })).toEqual({ travel: { year: 2020, place: 'Parigi' } });
+    expect(() => createChapterSchema.parse({ title: 'Roma', travel: { year: 1800, place: 'Roma' } })).toThrow();
+    expect(() => createChapterSchema.parse({ title: 'Roma', travel: { year: 2019, place: '' } })).toThrow();
+  });
+
+  it('includes travel fields in playback chapters and backfills null for legacy snapshots', () => {
+    const playback = playbackStorySchema.parse({
+      version: 1,
+      story: { slug: 'capitolo-30', title: 'Capitolo 30', subtitle: '', dedication: '', coverImage: null, defaultSceneDurationMs: 10000 },
+      chapters: [
+        { id: 'ch-intro', title: 'Viaggi', subtitle: '', order: 0 },
+        { id: 'ch-year', title: '2019', subtitle: '', travel: { year: 2019, place: null }, order: 1 },
+        { id: 'ch-place', title: 'Roma', subtitle: '', travel: { year: 2019, place: 'Roma' }, order: 2 }
+      ],
+      scenes: []
+    });
+    expect(playback.chapters[0].travel).toBeNull();
+    expect(playback.chapters[1].travel).toEqual({ year: 2019, place: null });
+    expect(playback.chapters[2].travel).toEqual({ year: 2019, place: 'Roma' });
   });
 
   it('requires useful blocks for every visible layout before publication', () => {
