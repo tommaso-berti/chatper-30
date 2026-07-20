@@ -78,6 +78,25 @@ async function composePublication(story: DbStory) {
   return { playback, issues, mediaIds, contentHash: digest({ ...playback, version: 0 }) };
 }
 
+async function backfillMediaSceneIds(scenes: DbScene[], media: DbMedia[]) {
+  const byId = new Map(media.map((asset) => [asset._id, asset]));
+  const updates: Array<{ mediaId: string; sceneId: string }> = [];
+  for (const scene of scenes) {
+    for (const block of scene.blocks) {
+      if (block.type !== 'image') continue;
+      const asset = byId.get(block.mediaId);
+      if (!asset || asset.sceneId) continue;
+      asset.sceneId = scene._id;
+      updates.push({ mediaId: asset._id, sceneId: scene._id });
+    }
+  }
+  if (!updates.length) return media;
+  await getDb().collection<DbMedia>('media_assets').bulkWrite(
+    updates.map(({ mediaId, sceneId }) => ({ updateOne: { filter: { _id: mediaId, $or: [{ sceneId: null }, { sceneId: { $exists: false } }] }, update: { $set: { sceneId } } } }))
+  );
+  return media;
+}
+
 async function editorPayload(story: DbStory) {
   const [chapters, scenes, media, latest] = await Promise.all([
     getDb().collection<DbChapter>('chapters').find({ storyId: story._id }).sort({ order: 1 }).toArray(),
@@ -85,10 +104,11 @@ async function editorPayload(story: DbStory) {
     getDb().collection<DbMedia>('media_assets').find({ storyId: story._id, deletedAt: null }).sort({ createdAt: -1 }).toArray(),
     getDb().collection<DbPublication>('story_publications').findOne({ storyId: story._id }, { sort: { version: -1 } })
   ]);
+  const scopedMedia = await backfillMediaSceneIds(scenes, media);
   const draft = await composePublication(story);
   const previousHash = latest ? (latest.contentHash ?? digest({ ...(latest.playback as PlaybackStory), version: 0 })) : null;
   return {
-    story: toStory(story), chapters: chapters.map(toChapter), scenes: scenes.map(toScene), media: media.map(toMedia),
+    story: toStory(story), chapters: chapters.map(toChapter), scenes: scenes.map(toScene), media: scopedMedia.map(toMedia),
     publication: latest ? { version: latest.version, publishedAt: latest.createdAt.toISOString() } : null,
     hasUnpublishedChanges: !latest || previousHash !== draft.contentHash,
     issues: draft.issues
@@ -199,10 +219,15 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const part = await request.file();
     if (!part) return reply.code(400).send({ code: 'MEDIA_REQUIRED' });
     const storyId = (part.fields.storyId as { value?: unknown } | undefined)?.value as string | undefined;
+    const sceneId = (part.fields.sceneId as { value?: unknown } | undefined)?.value as string | undefined;
     if (!storyId) return reply.code(400).send({ code: 'STORY_REQUIRED' });
+    if (!sceneId) return reply.code(400).send({ code: 'SCENE_REQUIRED' });
     await findStory(storyId);
+    const scene = await findScene(sceneId);
+    const chapter = await findChapter(scene.chapterId);
+    if (chapter.storyId !== storyId) throw failure('SCENE_STORY_MISMATCH', 400);
     const generated = await createImageVariants(await part.toBuffer(), part.mimetype, part.filename);
-    const media: DbMedia = { _id: generated.id, storyId, originalFilename: generated.originalFilename, mimeType: part.mimetype, width: generated.width, height: generated.height, originalPath: generated.originalPath, variants: generated.variants, createdAt: now(), deletedAt: null };
+    const media: DbMedia = { _id: generated.id, storyId, sceneId, originalFilename: generated.originalFilename, mimeType: part.mimetype, width: generated.width, height: generated.height, originalPath: generated.originalPath, variants: generated.variants, createdAt: now(), deletedAt: null };
     await getDb().collection<DbMedia>('media_assets').insertOne(media);
     return toMedia(media);
   });

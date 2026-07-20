@@ -14,6 +14,6 @@ export const toScene = (value: DbScene) => ({
   durationMs: value.durationMs, isHidden: value.isHidden, createdAt: value.createdAt.toISOString(), updatedAt: value.updatedAt.toISOString()
 });
 export const toMedia = (value: DbMedia) => ({
-  id: value._id, originalFilename: value.originalFilename, mimeType: value.mimeType,
+  id: value._id, sceneId: value.sceneId ?? null, originalFilename: value.originalFilename, mimeType: value.mimeType,
   width: value.width, height: value.height, createdAt: value.createdAt.toISOString()
 });

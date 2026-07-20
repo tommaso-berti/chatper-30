@@ -14,6 +14,7 @@ export async function connectMongo() {
     db.collection('chapters').createIndex({ storyId: 1, order: 1 }),
     db.collection('scenes').createIndex({ chapterId: 1, order: 1 }),
     db.collection('media_assets').createIndex({ storyId: 1 }),
+    db.collection('media_assets').createIndex({ storyId: 1, sceneId: 1 }),
     db.collection('story_publications').createIndex({ storyId: 1, version: -1 }, { unique: true })
   ]);
   return db;

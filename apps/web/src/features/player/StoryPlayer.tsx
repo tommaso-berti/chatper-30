@@ -239,7 +239,184 @@ function LetterScene({ scene }: { scene: PlaybackScene }) {
   </Box>;
 }
 
-function StoryScene({ scene }: { scene: PlaybackScene }) {
+function useFineHover() {
+  const [fineHover, setFineHover] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  );
+  useEffect(() => {
+    const media = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const sync = () => setFineHover(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  return fineHover;
+}
+
+const collageAvailableHeight = {
+  xs: 'calc(100dvh - 184px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
+  md: 'calc(100dvh - 208px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))'
+} as const;
+
+function CollageScene({ scene, onLightboxChange }: { scene: PlaybackScene; onLightboxChange?: (open: boolean) => void }) {
+  const images = imageBlocks(scene.blocks).slice(0, 9);
+  const variant = usePlayerImageVariant();
+  const reducedMotion = useReducedMotion();
+  const fineHover = useFineHover();
+  const [lightboxId, setLightboxId] = useState<string>();
+  const lightboxImage = images.find((image) => image.id === lightboxId);
+  const lightboxSrc = imageSrc(lightboxImage, variant);
+
+  const closeLightbox = useCallback(() => setLightboxId(undefined), []);
+
+  useEffect(() => { setLightboxId(undefined); }, [scene.id]);
+  useEffect(() => { onLightboxChange?.(Boolean(lightboxId)); return () => onLightboxChange?.(false); }, [lightboxId, onLightboxChange]);
+  useEffect(() => {
+    if (!lightboxId) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') closeLightbox(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeLightbox, lightboxId]);
+
+  return <>
+    <Box
+      data-qa="book-collage-page"
+      sx={{
+        minHeight: '100%',
+        display: 'grid',
+        placeItems: 'center',
+        pt: { xs: 'calc(72px + env(safe-area-inset-top, 0px))', md: 'calc(88px + env(safe-area-inset-top, 0px))' },
+        px: { xs: 1.25, md: 3 },
+        pb: contentBottomPad,
+        background: 'radial-gradient(circle at 50% 20%, #3A262E, #171315 68%)',
+        overflow: 'hidden',
+        '@media (max-height: 500px)': {
+          pt: 'calc(56px + env(safe-area-inset-top, 0px))',
+          px: 1,
+          pb: 'calc(88px + env(safe-area-inset-bottom, 0px))'
+        }
+      }}
+    >
+      <Box
+        data-qa="book-collage-grid"
+        sx={{
+          width: { xs: `min(100%, ${collageAvailableHeight.xs})`, md: `min(100%, 920px, ${collageAvailableHeight.md})` },
+          aspectRatio: '1',
+          maxHeight: { xs: collageAvailableHeight.xs, md: collageAvailableHeight.md },
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateRows: 'repeat(3, 1fr)',
+          gap: { xs: .5, md: 1.25 },
+          position: 'relative',
+          overflow: 'visible',
+          '@media (max-height: 500px)': {
+            width: 'min(100%, calc(100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)))',
+            maxHeight: 'calc(100dvh - 144px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
+            gap: .4
+          }
+        }}
+      >
+        {images.map((image) => {
+          const src = imageSrc(image, variant);
+          const objectPosition = imageObjectPosition(image);
+          return <Box
+            key={image.id}
+            component="button"
+            type="button"
+            data-qa="book-collage-cell"
+            aria-label={image.alt || 'Ingrandisci foto'}
+            onClick={() => {
+              if (fineHover) return;
+              setLightboxId(image.id);
+            }}
+            sx={{
+              position: 'relative',
+              minWidth: 0,
+              minHeight: 0,
+              p: 0,
+              border: 'none',
+              appearance: 'none',
+              WebkitAppearance: 'none',
+              overflow: 'hidden',
+              cursor: fineHover ? 'default' : 'pointer',
+              background: '#2B1F24',
+              borderRadius: { xs: .75, md: 1 },
+              transition: reducedMotion ? 'none' : 'transform .38s cubic-bezier(.22,1,.36,1), box-shadow .38s ease, z-index 0s',
+              '@media (hover: hover) and (pointer: fine)': reducedMotion ? {} : {
+                '&:hover': {
+                  transform: 'scale(1.22)',
+                  zIndex: 3,
+                  boxShadow: '0 18px 48px rgba(0,0,0,.55)'
+                }
+              },
+              '&:focus-visible': { outline: '2px solid rgba(255,248,244,.9)', outlineOffset: 3, zIndex: 4 }
+            }}
+          >
+            {src && <Box
+              component="img"
+              src={src}
+              alt={image.alt}
+              draggable={false}
+              sx={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                objectPosition,
+                display: 'block',
+                pointerEvents: 'none'
+              }}
+            />}
+          </Box>;
+        })}
+      </Box>
+    </Box>
+    {lightboxImage && lightboxSrc && <Box
+      data-qa="book-collage-lightbox"
+      role="dialog"
+      aria-modal
+      aria-label={lightboxImage.alt || 'Foto ingrandita'}
+      onClick={closeLightbox}
+      sx={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 6,
+        display: 'grid',
+        placeItems: 'center',
+        background: 'rgba(12,9,10,.92)',
+        backdropFilter: 'blur(10px)',
+        pt: 'calc(16px + env(safe-area-inset-top, 0px))',
+        px: 2,
+        pb: 'calc(16px + env(safe-area-inset-bottom, 0px))'
+      }}
+    >
+      <IconButton
+        data-qa="book-collage-lightbox-close"
+        aria-label="Chiudi foto"
+        onClick={(event) => { event.stopPropagation(); closeLightbox(); }}
+        sx={{ position: 'absolute', top: 'calc(12px + env(safe-area-inset-top, 0px))', right: 12, color: playerText, bgcolor: 'rgba(23,19,21,.7)', '&:hover': { bgcolor: 'rgba(23,19,21,.9)' } }}
+      >
+        <CloseRoundedIcon />
+      </IconButton>
+      <Box
+        component="img"
+        src={lightboxSrc}
+        alt={lightboxImage.alt}
+        draggable={false}
+        onClick={(event) => event.stopPropagation()}
+        sx={{
+          width: 'min(100%, 920px)',
+          height: 'min(100%, calc(100dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)))',
+          objectFit: 'contain',
+          objectPosition: imageObjectPosition(lightboxImage),
+          borderRadius: 1,
+          boxShadow: '0 24px 80px rgba(0,0,0,.55)'
+        }}
+      />
+    </Box>}
+  </>;
+}
+
+function StoryScene({ scene, onCollageLightboxChange }: { scene: PlaybackScene; onCollageLightboxChange?: (open: boolean) => void }) {
   const images = imageBlocks(scene.blocks);
   const texts = textBlocks(scene.blocks);
   const firstImage = images[0];
@@ -256,6 +433,8 @@ function StoryScene({ scene }: { scene: PlaybackScene }) {
   }, []);
 
   if (scene.layout === 'text-letter') return <LetterScene scene={scene} />;
+
+  if (scene.layout === 'photo-collage') return <CollageScene scene={scene} onLightboxChange={onCollageLightboxChange} />;
 
   if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, pb: contentBottomPad, background: '#171315' }}>
     {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, position: 'relative', overflow: 'hidden', background: '#2B1F24' }}><SceneImage image={image} alt={image.alt} /></Box>)}
@@ -428,11 +607,13 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
   const [pageIndex, setPageIndex] = useState(0);
   const [indexOpen, setIndexOpen] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
+  const [collageLightboxOpen, setCollageLightboxOpen] = useState(false);
   const touchStartX = useRef<number | undefined>(undefined);
   const reducedMotion = useReducedMotion();
   const current = pages[pageIndex];
 
   const change = useCallback((delta: number) => setPageIndex((value) => Math.max(0, Math.min(pages.length - 1, value + delta))), [pages.length]);
+  const onCollageLightboxChange = useCallback((open: boolean) => setCollageLightboxOpen(open), []);
 
   const goToChapter = useCallback((chapterId: string) => {
     const target = pages.findIndex((page) => page.kind === 'chapter' && page.chapter.id === chapterId);
@@ -448,9 +629,11 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
   }, []);
 
   useEffect(() => { setPageIndex((value) => Math.min(value, Math.max(0, pages.length - 1))); }, [pages.length]);
+  useEffect(() => { setCollageLightboxOpen(false); }, [pageIndex]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!started) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStarted(true); } return; }
+      if (collageLightboxOpen) return;
       if (event.key === 'ArrowRight' || event.key === 'Enter') change(1);
       if (event.key === 'ArrowLeft') change(-1);
       if (event.key === 'Escape') setIndexOpen(false);
@@ -458,31 +641,39 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [change, present, started]);
+  }, [change, collageLightboxOpen, present, started]);
   useEffect(() => {
-    if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1 || current.kind === 'closing') return;
+    if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1 || current.kind === 'closing' || collageLightboxOpen) return;
     const duration = current.kind === 'scene' ? current.scene.durationMs : 3400;
     const timer = window.setTimeout(() => change(1), duration);
     return () => window.clearTimeout(timer);
-  }, [autoplay, change, current, pageIndex, pages.length, present, started]);
+  }, [autoplay, change, collageLightboxOpen, current, pageIndex, pages.length, present, started]);
   useEffect(() => {
     const variant = window.matchMedia(mobileImageQuery).matches ? 'medium' : 'large';
-    const startFrom = started ? pageIndex + 1 : 0;
-    const upcoming = pages.slice(startFrom);
-    const urls: string[] = [];
-    for (const page of upcoming) {
-      if (page.kind !== 'scene') continue;
-      for (const block of imageBlocks(page.scene.blocks)) {
-        urls.push(apiUrl(`/media/${block.mediaId}/${variant}`));
-        if (urls.length >= 2) break;
-      }
-      if (urls.length >= 2) break;
+    const urls = new Set<string>();
+    const addSceneImages = (scene: PlaybackScene, limit?: number) => {
+      const blocks = imageBlocks(scene.blocks);
+      const selected = limit === undefined ? blocks : blocks.slice(0, limit);
+      for (const block of selected) urls.add(apiUrl(`/media/${block.mediaId}/${variant}`));
+    };
+
+    if (started && current?.kind === 'scene' && current.scene.layout === 'photo-collage') {
+      addSceneImages(current.scene, 9);
     }
+
+    const startFrom = started ? pageIndex + 1 : 0;
+    for (const page of pages.slice(startFrom)) {
+      if (page.kind !== 'scene') continue;
+      if (page.scene.layout === 'photo-collage') addSceneImages(page.scene, 9);
+      else addSceneImages(page.scene, 2);
+      break;
+    }
+
     for (const url of urls) {
       const preload = new Image();
       preload.src = url;
     }
-  }, [pageIndex, pages, started]);
+  }, [current, pageIndex, pages, started]);
 
   if (!pages.length) return <EmptyPlayer />;
   if (!started) return <CoverPage playback={playback} onStart={() => setStarted(true)} />;
@@ -493,6 +684,7 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
   const scenePosition = current.kind === 'scene' ? current.chapter.scenes.findIndex(({ scene }) => scene.id === current.scene.id) + 1 : 0;
   const canGoPrev = pageIndex > 0;
   const canGoNext = pageIndex < pages.length - 1;
+  const hideTapZones = current.kind === 'scene' && current.scene.layout === 'photo-collage';
   const tapZoneSx = {
     position: 'absolute' as const,
     top: 'calc(84px + env(safe-area-inset-top, 0px))',
@@ -503,7 +695,11 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     touchAction: 'manipulation' as const
   };
 
-  return <Box data-qa="story-player" onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX; }} onTouchEnd={(event) => {
+  return <Box data-qa="story-player" onTouchStart={(event) => {
+    if (collageLightboxOpen) { touchStartX.current = undefined; return; }
+    touchStartX.current = event.touches[0]?.clientX;
+  }} onTouchEnd={(event) => {
+    if (collageLightboxOpen) { touchStartX.current = undefined; return; }
     const startX = touchStartX.current;
     const endX = event.changedTouches[0]?.clientX;
     if (startX !== undefined && endX !== undefined && Math.abs(endX - startX) > 52) change(endX < startX ? 1 : -1);
@@ -542,21 +738,23 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
     </Box>
 
     <AnimatePresence mode="wait"><motion.div key={current.kind === 'scene' ? current.scene.id : current.kind === 'chapter' ? current.chapter.id : 'closing'} initial={reducedMotion ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: -20 }} transition={{ duration: .42, ease: 'easeOut' }} style={{ width: '100%', height: '100%', minHeight: '100dvh' }}>
-      {current.kind === 'closing' ? <ClosingPage playback={playback} onReread={reread} onOpenIndex={() => setIndexOpen(true)} /> : current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterIndex={current.chapterIndex} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} />}
+      {current.kind === 'closing' ? <ClosingPage playback={playback} onReread={reread} onOpenIndex={() => setIndexOpen(true)} /> : current.kind === 'chapter' ? <ChapterOpener chapter={current.chapter} chapterIndex={current.chapterIndex} onContinue={() => change(1)} /> : <StoryScene scene={current.scene} onCollageLightboxChange={onCollageLightboxChange} />}
     </motion.div></AnimatePresence>
 
-    <Box
-      data-qa="player-tap-prev"
-      aria-hidden
-      onClick={() => { if (canGoPrev) change(-1); }}
-      sx={{ ...tapZoneSx, left: 0, cursor: canGoPrev ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
-    />
-    <Box
-      data-qa="player-tap-next"
-      aria-hidden
-      onClick={() => { if (canGoNext) change(1); }}
-      sx={{ ...tapZoneSx, right: 0, cursor: canGoNext ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
-    />
+    {!hideTapZones && <>
+      <Box
+        data-qa="player-tap-prev"
+        aria-hidden
+        onClick={() => { if (canGoPrev) change(-1); }}
+        sx={{ ...tapZoneSx, left: 0, cursor: canGoPrev ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
+      />
+      <Box
+        data-qa="player-tap-next"
+        aria-hidden
+        onClick={() => { if (canGoNext) change(1); }}
+        sx={{ ...tapZoneSx, right: 0, cursor: canGoNext ? 'pointer' : 'default', display: { xs: 'block', md: 'none' } }}
+      />
+    </>}
 
     <Box data-qa="player-controls" sx={{ position: 'fixed', zIndex: 4, left: 0, right: 0, bottom: 0, pt: { xs: 2, md: 2.5 }, px: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(14px + env(safe-area-inset-bottom, 0px))', md: 'calc(20px + env(safe-area-inset-bottom, 0px))' }, background: 'linear-gradient(transparent, rgba(0,0,0,.78))', opacity: present ? .22 : 1, transition: 'opacity .2s', '&:hover, &:focus-within': { opacity: 1 } }}>
       <Stack direction="row" spacing={.7} sx={{ mb: 1.3 }}>{groups.map((chapter, chapterIndex) => <Box key={chapter.id} data-qa="book-progress-chapter" sx={{ height: 3, flex: 1, borderRadius: 999, background: isClosing || chapterIndex <= currentChapterIndex ? '#E1B4A2' : 'rgba(255,248,244,.28)' }} />)}</Stack>

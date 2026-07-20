@@ -18,6 +18,7 @@ export type DbScene = { _id: string; chapterId: string; order: number; layout: S
 export type DbMedia = {
   _id: string;
   storyId: string;
+  sceneId: string | null;
   originalFilename: string;
   mimeType: string;
   width: number;
