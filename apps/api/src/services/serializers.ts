@@ -1,3 +1,4 @@
+import { DEFAULT_COLLAGE_FORMAT } from '@capitolo30/shared';
 import type { DbChapter, DbMedia, DbScene, DbStory } from '../db/models.js';
 
 export const toStory = (value: DbStory) => ({
@@ -10,10 +11,17 @@ export const toChapter = (value: DbChapter) => ({
   createdAt: value.createdAt.toISOString(), updatedAt: value.updatedAt.toISOString()
 });
 export const toScene = (value: DbScene) => ({
-  id: value._id, chapterId: value.chapterId, order: value.order, layout: value.layout, blocks: value.blocks,
+  id: value._id, chapterId: value.chapterId, order: value.order, layout: value.layout,
+  collageFormat: value.collageFormat ?? DEFAULT_COLLAGE_FORMAT, blocks: value.blocks,
   durationMs: value.durationMs, isHidden: value.isHidden, createdAt: value.createdAt.toISOString(), updatedAt: value.updatedAt.toISOString()
 });
 export const toMedia = (value: DbMedia) => ({
-  id: value._id, sceneId: value.sceneId ?? null, originalFilename: value.originalFilename, mimeType: value.mimeType,
-  width: value.width, height: value.height, createdAt: value.createdAt.toISOString()
+  id: value._id,
+  sceneId: value.sceneId ?? null,
+  kind: value.kind ?? (value.mimeType.startsWith('video/') ? 'video' as const : 'image' as const),
+  originalFilename: value.originalFilename,
+  mimeType: value.mimeType,
+  width: value.width,
+  height: value.height,
+  createdAt: value.createdAt.toISOString()
 });

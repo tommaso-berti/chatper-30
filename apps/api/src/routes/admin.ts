@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { createChapterSchema, createSceneSchema, reorderSchema, updateChapterSchema, updatePinSchema, updateSceneSchema, updateStorySchema, validatePublication, type PlaybackStory, type PublishIssue } from '@capitolo30/shared';
+import { createChapterSchema, createSceneSchema, DEFAULT_COLLAGE_FORMAT, reorderSchema, updateChapterSchema, updatePinSchema, updateSceneSchema, updateStorySchema, validatePublication, type PlaybackStory, type PublishIssue } from '@capitolo30/shared';
 import { getDb } from '../db/mongo.js';
 import type { DbChapter, DbMedia, DbPublication, DbScene, DbStory } from '../db/models.js';
 import { toChapter, toMedia, toScene, toStory } from '../services/serializers.js';
-import { createImageVariants, removeImageFiles } from '../services/media.js';
+import { createImageVariants, isVideoMime, removeMediaFiles, storeVideoAsset } from '../services/media.js';
 
 const now = () => new Date();
 const failure = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode });
@@ -57,10 +57,12 @@ async function composePublication(story: DbStory) {
   const visibleChapterIds = new Set(visibleScenes.map((scene) => scene.chapterId));
   const chapters = allChapters.filter((chapter) => visibleChapterIds.has(chapter._id)).map(toChapter);
   const issues: PublishIssue[] = validatePublication(visibleScenes);
-  const mediaIds = [...new Set(visibleScenes.flatMap((scene) => scene.blocks.filter((block) => block.type === 'image').map((block) => block.mediaId)))];
+  const mediaIds = [...new Set(visibleScenes.flatMap((scene) => scene.blocks.flatMap((block) => block.type === 'image' || block.type === 'video' ? [block.mediaId] : [])))];
   const availableMedia = new Set(media.map((asset) => asset._id));
   for (const scene of visibleScenes) for (const block of scene.blocks) {
-    if (block.type === 'image' && !availableMedia.has(block.mediaId)) issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: 'contiene una foto non disponibile per questa storia' });
+    if ((block.type === 'image' || block.type === 'video') && !availableMedia.has(block.mediaId)) {
+      issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: block.type === 'video' ? 'contiene un video non disponibile per questa storia' : 'contiene una foto non disponibile per questa storia' });
+    }
   }
   const playback: PlaybackStory = {
     version: 1,
@@ -83,7 +85,7 @@ async function backfillMediaSceneIds(scenes: DbScene[], media: DbMedia[]) {
   const updates: Array<{ mediaId: string; sceneId: string }> = [];
   for (const scene of scenes) {
     for (const block of scene.blocks) {
-      if (block.type !== 'image') continue;
+      if (block.type !== 'image' && block.type !== 'video') continue;
       const asset = byId.get(block.mediaId);
       if (!asset || asset.sceneId) continue;
       asset.sceneId = scene._id;
@@ -175,7 +177,18 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const input = createSceneSchema.parse(request.body);
     const chapter = await getDb().collection<DbChapter>('chapters').findOne({ _id: input.chapterId, storyId: story._id });
     if (!chapter) throw failure('CHAPTER_NOT_FOUND', 404);
-    const scene: DbScene = { _id: randomUUID(), chapterId: chapter._id, order: await getDb().collection<DbScene>('scenes').countDocuments({ chapterId: chapter._id }), layout: input.layout, blocks: [], durationMs: input.durationMs ?? story.defaultSceneDurationMs, isHidden: false, createdAt: now(), updatedAt: now() };
+    const scene: DbScene = {
+      _id: randomUUID(),
+      chapterId: chapter._id,
+      order: await getDb().collection<DbScene>('scenes').countDocuments({ chapterId: chapter._id }),
+      layout: input.layout,
+      collageFormat: input.collageFormat ?? (input.layout === 'photo-collage' ? DEFAULT_COLLAGE_FORMAT : undefined),
+      blocks: [],
+      durationMs: input.durationMs ?? story.defaultSceneDurationMs,
+      isHidden: false,
+      createdAt: now(),
+      updatedAt: now()
+    };
     await getDb().collection<DbScene>('scenes').insertOne(scene);
     await touchStory(story._id);
     return toScene(scene);
@@ -226,8 +239,24 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     const scene = await findScene(sceneId);
     const chapter = await findChapter(scene.chapterId);
     if (chapter.storyId !== storyId) throw failure('SCENE_STORY_MISMATCH', 400);
-    const generated = await createImageVariants(await part.toBuffer(), part.mimetype, part.filename);
-    const media: DbMedia = { _id: generated.id, storyId, sceneId, originalFilename: generated.originalFilename, mimeType: part.mimetype, width: generated.width, height: generated.height, originalPath: generated.originalPath, variants: generated.variants, createdAt: now(), deletedAt: null };
+    const buffer = await part.toBuffer();
+    const generated = isVideoMime(part.mimetype)
+      ? await storeVideoAsset(buffer, part.mimetype, part.filename)
+      : await createImageVariants(buffer, part.mimetype, part.filename);
+    const media: DbMedia = {
+      _id: generated.id,
+      storyId,
+      sceneId,
+      kind: generated.kind,
+      originalFilename: generated.originalFilename,
+      mimeType: part.mimetype,
+      width: generated.width,
+      height: generated.height,
+      originalPath: generated.originalPath,
+      variants: generated.variants,
+      createdAt: now(),
+      deletedAt: null
+    };
     await getDb().collection<DbMedia>('media_assets').insertOne(media);
     return toMedia(media);
   });
@@ -248,7 +277,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
       return { deleted: true, preservedForPublication: true, removedFromScenes };
     }
     await getDb().collection<DbMedia>('media_assets').deleteOne({ _id: media._id });
-    await removeImageFiles(media);
+    await removeMediaFiles(media);
     return { deleted: true, preservedForPublication: false, removedFromScenes };
   });
 

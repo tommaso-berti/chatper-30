@@ -12,6 +12,7 @@
 | player | `book-closing` / `book-reread` / `book-closing-index` | Pagina finale, rileggi e indice |
 | player | `book-chapter-opener` / `book-chapter-continue` | Apertura e avvio di un capitolo |
 | player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage 3×3: hover zoom desktop, lightbox tap mobile |
+| player | `book-video-page` / `book-video` | Scena video fullscreen e elemento `<video>` |
 | player | `book-index-toggle` / `book-index` | Indice discreto dei capitoli |
 | player | `book-progress-chapter` / `book-progress-pages` | Avanzamento del percorso guidato |
 | admin | `admin-login` | Avvio login Auth0 |
@@ -21,7 +22,9 @@
 | admin | `admin-settings` | Impostazioni storia e PIN |
 | admin | `create-chapter` / `create-scene` | Creazione contenuti |
 | admin | `confirm-delete` | Conferma cancellazione bozza |
-| admin | `scene-editor` / `media-library` | Composizione e foto della scena corrente |
+| admin | `scene-editor` / `media-library` | Composizione e media della scena corrente |
+| admin | `upload-image` / `upload-video` | Upload foto o video nella scena |
+| admin | `video-block-editor` / `video-block-preview` | Blocco video selezionato in editor |
 | admin | `open-gallery` / `admin-gallery` | Apertura e contenitore galleria media |
 | admin | `gallery-chapter-{id}` / `gallery-scene-{id}` / `gallery-media-{id}` | Raggruppamento foto in galleria |
 | admin | `gallery-go-scene-{id}` / `back-to-editor` | Deep-link alla scena e ritorno all’editor |

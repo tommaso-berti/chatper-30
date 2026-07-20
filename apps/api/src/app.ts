@@ -18,7 +18,7 @@ export async function buildApp() {
   await app.register(cookie);
   await app.register(cors, { origin: env.FRONTEND_ORIGIN, credentials: true });
   await app.register(rateLimit, { global: false });
-  await app.register(multipart, { limits: { fileSize: 40 * 1024 * 1024, files: 1 } });
+  await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1 } });
   await app.register(session, {
     secret: env.SESSION_SECRET,
     cookieName: 'capitolo30.sid',

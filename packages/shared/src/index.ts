@@ -1,9 +1,21 @@
 import { z } from 'zod';
 
 export const storyStatusSchema = z.enum(['draft', 'published']);
-export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'image-caption', 'split-images', 'photo-collage', 'text-letter']);
+export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'fullscreen-video', 'image-caption', 'split-images', 'photo-collage', 'text-letter']);
+export const collageFormatSchema = z.enum(['2x2', '2x3', '3x2', '3x3', '4x2']);
 export const mediaVariantSchema = z.enum(['thumbnail', 'medium', 'large']);
+export const mediaKindSchema = z.enum(['image', 'video']);
 export const MAX_SCENE_BLOCKS = 9;
+export const MIN_SCENE_DURATION_MS = 3000;
+export const MAX_SCENE_DURATION_MS = 300000;
+export const DEFAULT_COLLAGE_FORMAT = '3x3' as const satisfies z.infer<typeof collageFormatSchema>;
+export const COLLAGE_FORMAT_OPTIONS = [
+  { value: '2x2', label: '2×2 · 4 foto', columns: 2, rows: 2 },
+  { value: '2x3', label: '2×3 · 6 foto', columns: 2, rows: 3 },
+  { value: '3x2', label: '3×2 · 6 foto', columns: 3, rows: 2 },
+  { value: '3x3', label: '3×3 · 9 foto', columns: 3, rows: 3 },
+  { value: '4x2', label: '4×2 · 8 foto', columns: 4, rows: 2 }
+] as const;
 
 export const imageBlockSchema = z.object({
   id: z.string(),
@@ -12,6 +24,12 @@ export const imageBlockSchema = z.object({
   alt: z.string().max(240).default(''),
   focalPoint: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).default({ x: 0.5, y: 0.5 })
 });
+export const videoBlockSchema = z.object({
+  id: z.string(),
+  type: z.literal('video'),
+  mediaId: z.string(),
+  alt: z.string().max(240).default('')
+});
 export const textBlockSchema = z.object({
   id: z.string(),
   type: z.literal('text'),
@@ -19,15 +37,16 @@ export const textBlockSchema = z.object({
   body: z.string().max(2400),
   placement: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).default('bottom-left')
 });
-export const contentBlockSchema = z.discriminatedUnion('type', [imageBlockSchema, textBlockSchema]);
+export const contentBlockSchema = z.discriminatedUnion('type', [imageBlockSchema, videoBlockSchema, textBlockSchema]);
 
 export const sceneSchema = z.object({
   id: z.string(),
   chapterId: z.string(),
   order: z.number().int().nonnegative(),
   layout: sceneLayoutSchema,
+  collageFormat: collageFormatSchema.default(DEFAULT_COLLAGE_FORMAT),
   blocks: z.array(contentBlockSchema).max(MAX_SCENE_BLOCKS),
-  durationMs: z.number().int().min(3000).max(60000).default(10000),
+  durationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).default(10000),
   isHidden: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string()
@@ -48,7 +67,7 @@ export const storySchema = z.object({
   subtitle: z.string().max(240).default(''),
   dedication: z.string().max(600).default(''),
   status: storyStatusSchema,
-  defaultSceneDurationMs: z.number().int().min(3000).max(60000).default(10000),
+  defaultSceneDurationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).default(10000),
   createdAt: z.string(),
   updatedAt: z.string(),
   publishedAt: z.string().nullable()
@@ -56,6 +75,7 @@ export const storySchema = z.object({
 export const mediaAssetSchema = z.object({
   id: z.string(),
   sceneId: z.string().nullable(),
+  kind: mediaKindSchema.default('image'),
   originalFilename: z.string(),
   mimeType: z.string(),
   width: z.number().int().positive(),
@@ -68,7 +88,7 @@ export const playbackStorySchema = z.object({
   story: storySchema.pick({ slug: true, title: true, subtitle: true, dedication: true, defaultSceneDurationMs: true }),
   publishedAt: z.string().nullable().optional(),
   chapters: z.array(chapterSchema.pick({ id: true, title: true, subtitle: true, order: true })),
-  scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, blocks: true, durationMs: true }))
+  scenes: z.array(sceneSchema.pick({ id: true, chapterId: true, order: true, layout: true, collageFormat: true, blocks: true, durationMs: true }))
 });
 
 export const unlockRequestSchema = z.object({ storySlug: z.string().regex(/^[a-z0-9-]+$/), pin: z.string().regex(/^\d{6,12}$/) });
@@ -78,32 +98,73 @@ export const updateStorySchema = z.object({
   title: z.string().min(1).max(100).optional(),
   subtitle: z.string().max(240).optional(),
   dedication: z.string().max(600).optional(),
-  defaultSceneDurationMs: z.number().int().min(3000).max(60000).optional()
+  defaultSceneDurationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).optional()
 }).strict();
 export const updatePinSchema = z.object({ pin: z.string().regex(/^\d{6,12}$/) }).strict();
-export const createSceneSchema = z.object({ chapterId: z.string(), layout: sceneLayoutSchema, durationMs: z.number().int().min(3000).max(60000).optional() });
-export const updateSceneSchema = z.object({ layout: sceneLayoutSchema.optional(), blocks: z.array(contentBlockSchema).max(MAX_SCENE_BLOCKS).optional(), durationMs: z.number().int().min(3000).max(60000).optional(), isHidden: z.boolean().optional() });
+export const createSceneSchema = z.object({
+  chapterId: z.string(),
+  layout: sceneLayoutSchema,
+  collageFormat: collageFormatSchema.optional(),
+  durationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).optional()
+});
+export const updateSceneSchema = z.object({
+  layout: sceneLayoutSchema.optional(),
+  collageFormat: collageFormatSchema.optional(),
+  blocks: z.array(contentBlockSchema).max(MAX_SCENE_BLOCKS).optional(),
+  durationMs: z.number().int().min(MIN_SCENE_DURATION_MS).max(MAX_SCENE_DURATION_MS).optional(),
+  isHidden: z.boolean().optional()
+});
 export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
 
 export const publishIssueSchema = z.object({ sceneId: z.string().optional(), code: z.string(), message: z.string() });
 export type PublishIssue = z.infer<typeof publishIssueSchema>;
+export type Story = z.infer<typeof storySchema>;
+export type Chapter = z.infer<typeof chapterSchema>;
+export type Scene = z.infer<typeof sceneSchema>;
+export type SceneLayout = z.infer<typeof sceneLayoutSchema>;
+export type CollageFormat = z.infer<typeof collageFormatSchema>;
+export type ContentBlock = z.infer<typeof contentBlockSchema>;
+export type MediaAsset = z.infer<typeof mediaAssetSchema>;
+export type MediaKind = z.infer<typeof mediaKindSchema>;
+export type PlaybackStory = z.infer<typeof playbackStorySchema>;
 
-type DraftScene = Pick<Scene, 'id' | 'layout' | 'blocks' | 'isHidden'>;
+type DraftScene = Pick<Scene, 'id' | 'layout' | 'blocks' | 'isHidden'> & { collageFormat?: CollageFormat };
 
-export function maxBlocksForLayout(layout: SceneLayout): number {
-  return layout === 'photo-collage' ? 9 : 4;
+export function collageGrid(format: CollageFormat = DEFAULT_COLLAGE_FORMAT) {
+  const option = COLLAGE_FORMAT_OPTIONS.find((item) => item.value === format) ?? COLLAGE_FORMAT_OPTIONS[3];
+  return { columns: option.columns, rows: option.rows };
+}
+
+export function collageSlotCount(format: CollageFormat = DEFAULT_COLLAGE_FORMAT) {
+  const { columns, rows } = collageGrid(format);
+  return columns * rows;
+}
+
+export function resolveCollageFormat(format?: CollageFormat | null): CollageFormat {
+  return format ?? DEFAULT_COLLAGE_FORMAT;
+}
+
+export function maxBlocksForLayout(layout: SceneLayout, collageFormat?: CollageFormat): number {
+  if (layout === 'photo-collage') return collageSlotCount(resolveCollageFormat(collageFormat));
+  if (layout === 'fullscreen-video') return 1;
+  return 4;
 }
 
 export function validateSceneForPublication(scene: DraftScene): PublishIssue[] {
   if (scene.isHidden) return [];
   const images = scene.blocks.filter((block) => block.type === 'image').length;
+  const videos = scene.blocks.filter((block) => block.type === 'video').length;
   const texts = scene.blocks.filter((block) => block.type === 'text').length;
   const issue = (message: string): PublishIssue => ({ sceneId: scene.id, code: 'INVALID_SCENE_LAYOUT', message });
-  if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') return images === 1 ? [] : [issue('richiede esattamente una foto')];
-  if (scene.layout === 'image-caption') return images === 1 && texts >= 1 ? [] : [issue('richiede una foto e almeno un testo')];
-  if (scene.layout === 'split-images') return images === 2 ? [] : [issue('richiede esattamente due foto')];
-  if (scene.layout === 'photo-collage') return images === 9 && texts === 0 ? [] : [issue('richiede esattamente nove foto')];
-  return images === 0 && texts >= 1 ? [] : [issue('richiede almeno un testo e nessuna foto')];
+  if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') return images === 1 && videos === 0 ? [] : [issue('richiede esattamente una foto')];
+  if (scene.layout === 'fullscreen-video') return videos === 1 && images === 0 && texts === 0 ? [] : [issue('richiede esattamente un video')];
+  if (scene.layout === 'image-caption') return images === 1 && texts >= 1 && videos === 0 ? [] : [issue('richiede una foto e almeno un testo')];
+  if (scene.layout === 'split-images') return images === 2 && videos === 0 ? [] : [issue('richiede esattamente due foto')];
+  if (scene.layout === 'photo-collage') {
+    const slots = collageSlotCount(resolveCollageFormat(scene.collageFormat));
+    return images === slots && texts === 0 && videos === 0 ? [] : [issue(`richiede esattamente ${slots} foto`)];
+  }
+  return images === 0 && videos === 0 && texts >= 1 ? [] : [issue('richiede almeno un testo e nessuna foto')];
 }
 
 export function validatePublication(scenes: DraftScene[]): PublishIssue[] {
@@ -111,11 +172,3 @@ export function validatePublication(scenes: DraftScene[]): PublishIssue[] {
   if (!visible.length) return [{ code: 'NO_VISIBLE_SCENES', message: 'Aggiungi almeno una scena visibile prima di pubblicare.' }];
   return visible.flatMap(validateSceneForPublication);
 }
-
-export type Story = z.infer<typeof storySchema>;
-export type Chapter = z.infer<typeof chapterSchema>;
-export type Scene = z.infer<typeof sceneSchema>;
-export type SceneLayout = z.infer<typeof sceneLayoutSchema>;
-export type ContentBlock = z.infer<typeof contentBlockSchema>;
-export type MediaAsset = z.infer<typeof mediaAssetSchema>;
-export type PlaybackStory = z.infer<typeof playbackStorySchema>;

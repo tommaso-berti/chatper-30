@@ -20,6 +20,10 @@ describe('viewer and scene contracts', () => {
     const collageBlocks = Array.from({ length: 9 }, (_, index) => ({ id: `image-${index}`, type: 'image' as const, mediaId: `media-${index}`, alt: '', focalPoint: { x: .5, y: .5 } }));
     expect(validatePublication([{ id: 'scene-3', isHidden: false, layout: 'photo-collage', blocks: collageBlocks.slice(0, 8) }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-4', isHidden: false, layout: 'photo-collage', blocks: collageBlocks }])).toEqual([]);
+    expect(validatePublication([{ id: 'scene-5', isHidden: false, layout: 'photo-collage', collageFormat: '2x2', blocks: collageBlocks.slice(0, 4) }])).toEqual([]);
+    expect(validatePublication([{ id: 'scene-6', isHidden: false, layout: 'photo-collage', collageFormat: '3x2', blocks: collageBlocks.slice(0, 5) }])).toHaveLength(1);
+    expect(validatePublication([{ id: 'scene-7', isHidden: false, layout: 'fullscreen-video', blocks: [] }])).toHaveLength(1);
+    expect(validatePublication([{ id: 'scene-8', isHidden: false, layout: 'fullscreen-video', blocks: [{ id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' }] }])).toEqual([]);
   });
 
   it('does not publish an empty visible draft', () => {

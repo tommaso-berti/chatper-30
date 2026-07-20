@@ -35,7 +35,7 @@ export function AdminGalleryPage() {
       queryClient.setQueryData<EditorData>(['editor', storyId], (old) => {
         if (!old) return old;
         const media = old.media.filter((asset) => asset.id !== id);
-        const scenes = old.scenes.map((scene) => ({ ...scene, blocks: scene.blocks.filter((block) => block.type !== 'image' || block.mediaId !== id) }));
+        const scenes = old.scenes.map((scene) => ({ ...scene, blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || block.mediaId !== id) }));
         return { ...old, media, scenes, hasUnpublishedChanges: true };
       });
       await queryClient.invalidateQueries({ queryKey: ['editor', storyId] });
@@ -108,7 +108,7 @@ export function AdminGalleryPage() {
     </Stack>
     {error && <AutoDismissAlert severity="error" messageKey={error} onDismiss={() => setError(undefined)} onClose={() => setError(undefined)}>{error}</AutoDismissAlert>}
     <Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}>
-      {isEmpty && <Paper sx={{ p: 4 }}><Typography color="text.secondary">Nessuna foto caricata. Caricale dall’editor di scena.</Typography></Paper>}
+      {isEmpty && <Paper sx={{ p: 4 }}><Typography color="text.secondary">Nessun media caricato. Carica foto o video dall’editor di scena.</Typography></Paper>}
       <Stack spacing={3}>
         {sections.chapters.map(({ chapter, scenes }) => (
           <Stack key={chapter.id} data-qa={`gallery-chapter-${chapter.id}`} spacing={2}>
@@ -147,11 +147,11 @@ export function AdminGalleryPage() {
     <Dialog open={Boolean(mediaToDelete)} onClose={() => !deleteMedia.isPending && setMediaToDelete(undefined)}>
       <DialogTitle>Cancellare {mediaToDelete?.originalFilename}?</DialogTitle>
       <DialogContent>
-        <Typography>La foto verrà rimossa da questa scena e da ogni altro riferimento in bozza. Se è presente in una versione già pubblicata, resterà archiviata solo per quella versione.</Typography>
+        <Typography>Il media verrà rimosso da questa scena e da ogni altro riferimento in bozza. Se è presente in una versione già pubblicata, resterà archiviato solo per quella versione.</Typography>
       </DialogContent>
       <DialogActions>
         <Button disabled={deleteMedia.isPending} onClick={() => setMediaToDelete(undefined)}>Annulla</Button>
-        <Button data-qa="confirm-delete-media" color="error" variant="contained" disabled={deleteMedia.isPending} onClick={() => mediaToDelete && deleteMedia.mutate(mediaToDelete.id)}>Cancella foto</Button>
+        <Button data-qa="confirm-delete-media" color="error" variant="contained" disabled={deleteMedia.isPending} onClick={() => mediaToDelete && deleteMedia.mutate(mediaToDelete.id)}>Cancella media</Button>
       </DialogActions>
     </Dialog>
   </Box>;
@@ -162,16 +162,20 @@ function GalleryMediaCard({ asset, onDelete, onGoToScene }: {
   onDelete: () => void;
   onGoToScene?: () => void;
 }) {
+  const isVideo = (asset.kind ?? (asset.mimeType.startsWith('video/') ? 'video' : 'image')) === 'video';
   return <Box data-qa={`gallery-media-${asset.id}`} sx={{ position: 'relative', border: '1px solid', borderColor: 'divider', borderRadius: 2, p: .75, display: 'grid', gap: .75 }}>
-    <Box component="img" src={apiUrl(`/media/${asset.id}/thumbnail`)} alt="" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1 }} />
+    {isVideo
+      ? <Box component="video" src={apiUrl(`/media/${asset.id}/file`)} muted preload="metadata" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1, background: '#171315' }} />
+      : <Box component="img" src={apiUrl(`/media/${asset.id}/thumbnail`)} alt="" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1 }} />}
     <Typography variant="caption" noWrap title={asset.originalFilename}>{asset.originalFilename}</Typography>
+    <Typography variant="caption" color="text.secondary">{isVideo ? 'Video' : 'Foto'}</Typography>
     <Stack direction="row" spacing={.5} alignItems="center">
       {onGoToScene && (
         <Button data-qa={`gallery-go-scene-${asset.id}`} size="small" startIcon={<OpenInNewRoundedIcon />} onClick={onGoToScene} sx={{ flex: 1, minWidth: 0 }}>
           Vai alla scena
         </Button>
       )}
-      <IconButton data-qa={`delete-media-${asset.id}`} aria-label={`Cancella foto ${asset.originalFilename}`} size="small" color="error" onClick={onDelete}>
+      <IconButton data-qa={`delete-media-${asset.id}`} aria-label={`Cancella ${isVideo ? 'video' : 'foto'} ${asset.originalFilename}`} size="small" color="error" onClick={onDelete}>
         <DeleteOutlineRoundedIcon fontSize="small" />
       </IconButton>
     </Stack>
