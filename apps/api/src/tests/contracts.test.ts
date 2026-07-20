@@ -59,6 +59,15 @@ describe('viewer and scene contracts', () => {
     expect(validatePublication([{ id: 'scene-overfill', isHidden: false, layout: 'photo-collage', collageFormat: '2x2', blocks: collageBlocks.slice(0, 5) }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-7', isHidden: false, layout: 'fullscreen-video', blocks: [] }])).toHaveLength(1);
     expect(validatePublication([{ id: 'scene-8', isHidden: false, layout: 'fullscreen-video', blocks: [{ id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' }] }])).toEqual([]);
+    expect(validatePublication([{
+      id: 'scene-video-caption',
+      isHidden: false,
+      layout: 'fullscreen-video',
+      blocks: [
+        { id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' },
+        { id: 'text-1', type: 'text', body: 'Un ricordo in movimento', placement: 'bottom-left' }
+      ]
+    }])).toEqual([]);
   });
 
   it('does not publish an empty visible draft', () => {

@@ -85,7 +85,7 @@ function SceneImage({ image, alt, overlay = false, kenBurnsMs, fit }: { image?: 
   const useContainedLayout = fit === 'contain' || (fit !== 'cover' && isPortrait);
   const kenBurns = Boolean(kenBurnsMs && kenBurnsMs > 0 && !reducedMotion && !useContainedLayout);
 
-  return <Box sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
+  return <Box sx={{ position: 'absolute', inset: 0, zIndex: 0, overflow: 'hidden', background: '#2B1F24' }}>
     <Box
       aria-hidden
       sx={{
@@ -597,15 +597,25 @@ function CollageScene({
 
 function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene; autoplay?: boolean; onPlaybackEnded?: () => void }) {
   const video = videoBlocks(scene.blocks)[0];
+  const texts = textBlocks(scene.blocks);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPortrait, setIsPortrait] = useState(false);
+  const hasCaption = texts.length > 0;
 
   useEffect(() => {
     const node = videoRef.current;
     if (!node) return;
     node.muted = true;
-    const play = node.play();
-    if (play) void play.catch(() => undefined);
+    node.pause();
+    node.currentTime = 0;
+    const timer = window.setTimeout(() => {
+      const play = node.play();
+      if (play) void play.catch(() => undefined);
+    }, 1500);
+    return () => {
+      window.clearTimeout(timer);
+      node.pause();
+    };
   }, [video?.mediaId]);
 
   if (!video) {
@@ -614,7 +624,7 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
     </Box>;
   }
 
-  return <Box data-qa="book-video-page" sx={{ minHeight: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315', pb: contentBottomPad }}>
+  return <Box data-qa="book-video-page" sx={{ minHeight: '100%', position: 'relative', isolation: 'isolate', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315', pb: contentBottomPad }}>
     <Box
       component="video"
       ref={videoRef}
@@ -623,7 +633,6 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
       src={apiUrl(`/media/${video.mediaId}/file`)}
       controls
       playsInline
-      autoPlay
       muted
       preload="auto"
       aria-label={video.alt || 'Video'}
@@ -636,7 +645,7 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
       }}
       sx={{
         position: 'relative',
-        zIndex: 1,
+        zIndex: 0,
         width: '100%',
         height: '100%',
         maxHeight: '100dvh',
@@ -644,7 +653,15 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
         background: '#0E0A0C'
       }}
     />
-    <Box sx={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', background: 'radial-gradient(circle at center, transparent 45%, rgba(14,10,12,.35) 100%)' }} />
+    <Box sx={{ position: 'absolute', inset: 0, zIndex: 1, pointerEvents: 'none', background: 'radial-gradient(circle at center, transparent 45%, rgba(14,10,12,.35) 100%)' }} />
+    {hasCaption && <>
+      <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
+      <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none', transform: 'translateZ(0)' }}>
+        <Box data-qa="book-video-caption" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
+          <StoryCopy scene={scene} />
+        </Box>
+      </Box>
+    </>}
   </Box>;
 }
 
@@ -660,11 +677,11 @@ function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, 
 
   if (scene.layout === 'photo-collage') return <CollageScene scene={scene} onLightboxChange={onCollageLightboxChange} onNavigatePage={onNavigatePage} />;
 
-  if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', position: 'relative', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, pb: contentBottomPad, background: '#171315' }}>
-    {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, position: 'relative', overflow: 'hidden', background: '#2B1F24' }}><SceneImage image={image} alt={image.alt} /></Box>)}
+  if (scene.layout === 'split-images') return <Box data-qa="book-diptych-page" sx={{ minHeight: '100%', position: 'relative', isolation: 'isolate', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, pb: contentBottomPad, background: '#171315' }}>
+    {images.slice(0, 2).map((image) => <Box key={image.id} sx={{ minHeight: 0, position: 'relative', zIndex: 0, overflow: 'hidden', background: '#2B1F24' }}><SceneImage image={image} alt={image.alt} /></Box>)}
     {texts.length > 0 && <>
       <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
-      <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}>
+      <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none', transform: 'translateZ(0)' }}>
         <Box data-qa="book-diptych-caption" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
           <StoryCopy scene={scene} />
         </Box>
@@ -677,13 +694,13 @@ function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, 
       || firstImage?.alt.trim()
       || '';
     const hasCaption = Boolean(captionBody);
-    return <Box data-qa="book-caption-page" sx={{ height: '100%', minHeight: '100%', position: 'relative', overflow: 'hidden', background: '#171315' }}>
-      <Box data-qa="book-caption-image" sx={{ position: 'absolute', inset: 0, overflow: 'hidden', background: '#2B1F24' }}>
+    return <Box data-qa="book-caption-page" sx={{ height: '100%', minHeight: '100%', position: 'relative', isolation: 'isolate', overflow: 'hidden', background: '#171315' }}>
+      <Box data-qa="book-caption-image" sx={{ position: 'absolute', inset: 0, zIndex: 0, overflow: 'hidden', background: '#2B1F24' }}>
         <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} fit="contain" />
       </Box>
       {hasCaption && <>
         <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
-        <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}>
+        <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none', transform: 'translateZ(0)' }}>
           <Box data-qa="book-caption-text" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
             {texts.length > 0
               ? <StoryCopy scene={scene} />
@@ -695,11 +712,13 @@ function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, 
   }
 
   const cover = scene.layout === 'cover';
-  return <Box data-qa={cover ? 'book-cover-scene' : 'book-photo-page'} sx={{ minHeight: '100%', position: 'relative', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315' }}>
+  return <Box data-qa={cover ? 'book-cover-scene' : 'book-photo-page'} sx={{ minHeight: '100%', position: 'relative', isolation: 'isolate', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#171315' }}>
     <SceneImage image={firstImage} alt={firstImage?.alt ?? ''} kenBurnsMs={kenBurnsMs} />
-    {texts.length > 0 && <><Box sx={{ position: 'absolute', inset: 0, background: cover ? 'linear-gradient(180deg, rgba(14,10,12,.32), rgba(14,10,12,.72))' : 'linear-gradient(180deg, rgba(14,10,12,.08), rgba(14,10,12,.7))' }} />
-      <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: cover ? 'center' : 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none' }}><Box sx={{ width: 'min(100%, 760px)', textShadow: '0 3px 20px rgba(0,0,0,.5)' }}><StoryCopy scene={scene} /></Box></Box>
-    </>}
+    {texts.length > 0 && (
+      <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: cover ? 'center' : 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none', transform: 'translateZ(0)' }}>
+        <Box sx={{ width: 'min(100%, 760px)', textShadow: '0 3px 20px rgba(0,0,0,.5)' }}><StoryCopy scene={scene} /></Box>
+      </Box>
+    )}
   </Box>;
 }
 

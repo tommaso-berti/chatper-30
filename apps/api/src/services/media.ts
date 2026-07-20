@@ -25,17 +25,20 @@ export async function createImageVariants(buffer: Buffer, mimetype: string, orig
     await writeFile(originalPath, buffer);
     const input = sharp(buffer, { failOn: 'error' }).rotate();
     const metadata = await input.metadata();
-    if (!metadata.width || !metadata.height) throw new Error('INVALID_IMAGE');
-    await Promise.all([
-      input.clone().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toFile(files.thumbnail),
-      input.clone().resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toFile(files.medium),
-      input.clone().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 88 }).toFile(files.large)
-    ]);
-    return { id, kind: 'image' as const, originalFilename, originalPath, variants: files, width: metadata.width, height: metadata.height };
+    if (metadata.width && metadata.height) {
+      await Promise.all([
+        input.clone().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toFile(files.thumbnail),
+        input.clone().resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toFile(files.medium),
+        input.clone().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 88 }).toFile(files.large)
+      ]);
+      return { id, kind: 'image' as const, originalFilename, originalPath, variants: files, width: metadata.width, height: metadata.height };
+    }
   } catch (error) {
     await Promise.all([rm(originalPath, { force: true }), ...Object.values(files).map((file) => rm(file, { force: true }))]);
     throw error;
   }
+  await Promise.all([rm(originalPath, { force: true }), ...Object.values(files).map((file) => rm(file, { force: true }))]);
+  throw new Error('INVALID_IMAGE');
 }
 
 export async function storeVideoAsset(buffer: Buffer, mimetype: string, originalFilename: string) {

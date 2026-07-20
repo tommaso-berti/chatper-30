@@ -158,7 +158,6 @@ export function maxBlocksForLayout(layout: SceneLayout, collageFormat?: CollageF
   if (layout === 'photo-collage') {
     return Math.min(MAX_SCENE_BLOCKS, collageSlotCount(resolveCollageFormat(collageFormat)) + COLLAGE_MAX_TEXT_BLOCKS);
   }
-  if (layout === 'fullscreen-video') return 1;
   return 4;
 }
 
@@ -169,7 +168,7 @@ export function validateSceneForPublication(scene: DraftScene): PublishIssue[] {
   const texts = scene.blocks.filter((block) => block.type === 'text').length;
   const issue = (message: string): PublishIssue => ({ sceneId: scene.id, code: 'INVALID_SCENE_LAYOUT', message });
   if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') return images === 1 && videos === 0 ? [] : [issue('richiede esattamente una foto')];
-  if (scene.layout === 'fullscreen-video') return videos === 1 && images === 0 && texts === 0 ? [] : [issue('richiede esattamente un video')];
+  if (scene.layout === 'fullscreen-video') return videos === 1 && images === 0 ? [] : [issue('richiede esattamente un video')];
   if (scene.layout === 'image-caption') return images === 1 && texts >= 1 && videos === 0 ? [] : [issue('richiede una foto e almeno un testo')];
   if (scene.layout === 'split-images') return images === 2 && videos === 0 ? [] : [issue('richiede esattamente due foto')];
   if (scene.layout === 'photo-collage') {

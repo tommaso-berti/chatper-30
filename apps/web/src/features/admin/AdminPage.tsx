@@ -38,7 +38,9 @@ function normalizeBlocksForLayout(layout: Scene['layout'], blocks: ContentBlock[
   if (layout === 'cover' || layout === 'fullscreen-image' || layout === 'image-caption') {
     return [...blocks.filter((block) => block.type === 'image').slice(0, 1), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
   }
-  if (layout === 'fullscreen-video') return blocks.filter((block) => block.type === 'video').slice(0, 1);
+  if (layout === 'fullscreen-video') {
+    return [...blocks.filter((block) => block.type === 'video').slice(0, 1), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
+  }
   if (layout === 'split-images') {
     return [...blocks.filter((block) => block.type === 'image').slice(0, 2), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
   }
@@ -331,7 +333,7 @@ function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Cha
   const [draft, setDraft] = useState(chapter);
   useEffect(() => setDraft(chapter), [chapter]);
   const save = async () => { if (!draft) return; try { onSaved(await api<Chapter>(`/admin/chapters/${draft.id}`, { method: 'PATCH', body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle }) })); onClose(); } catch (error) { onError(error); } };
-  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." inputProps={{ maxLength: 400 }} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
+  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}><TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} /><TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." slotProps={{ htmlInput: { maxLength: 400 } }} /></Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
 }
 
 function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }: {
@@ -435,9 +437,9 @@ function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }:
             </Button>
           )}
         </Box>
-        <TextField label="Durata predefinita (secondi)" type="number" value={draft.defaultSceneDurationMs / 1000} onChange={(event) => setDraft({ ...draft, defaultSceneDurationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 })} inputProps={{ min: 3, max: 300 }} />
+        <TextField label="Durata predefinita (secondi)" type="number" value={draft.defaultSceneDurationMs / 1000} onChange={(event) => setDraft({ ...draft, defaultSceneDurationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 })} slotProps={{ htmlInput: { min: 3, max: 300 } }} />
         <Divider />
-        <TextField data-qa="viewer-pin" label="Nuovo PIN viewer" type="password" value={pin} inputProps={{ inputMode: 'numeric', maxLength: 12 }} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 12))} helperText="Il PIN entra in vigore subito." />
+        <TextField data-qa="viewer-pin" label="Nuovo PIN viewer" type="password" value={pin} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 12))} helperText="Il PIN entra in vigore subito." />
         <Button data-qa="save-viewer-pin" disabled={pin.length < 6} onClick={savePin}>Aggiorna PIN</Button>
       </Stack>
     </DialogContent>
@@ -556,7 +558,6 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
   const sceneIssues = draft ? validateSceneForPublication(draft) : issues.filter((issue) => issue.sceneId === scene.id);
   const moveBlock = (from: number, to: number) => setDraft((value) => value ? { ...value, blocks: arrayMove(value.blocks, from, to) } : value);
   const isVideoLayout = draft.layout === 'fullscreen-video';
-  const allowsText = !isVideoLayout;
   const allowsImages = draft.layout !== 'text-letter' && !isVideoLayout;
   const allowsVideos = isVideoLayout;
   const blockLimit = maxBlocksForLayout(draft.layout, draft.collageFormat);
@@ -602,7 +603,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
         <IconButton data-qa="duplicate-scene" aria-label="Duplica scena" onClick={onDuplicate}><ContentCopyRoundedIcon /></IconButton>
       </Stack>
       {sceneIssues.map((issue) => <AutoDismissAlert key={issue.code} severity="warning" messageKey={`${issue.sceneId ?? scene.id}:${issue.code}:${issue.message}`}>Questa scena {issue.message}.</AutoDismissAlert>)}
-      <TextField select data-qa="scene-layout" label="Layout" value={draft.layout} onChange={(event) => changeLayout(event.target.value as Scene['layout'])} SelectProps={{ native: true }}>
+      <TextField select data-qa="scene-layout" label="Layout" value={draft.layout} onChange={(event) => changeLayout(event.target.value as Scene['layout'])} slotProps={{ select: { native: true } }}>
         <option value="cover">Foto a pagina (testo al centro)</option>
         <option value="fullscreen-image">Foto fullscreen</option>
         <option value="fullscreen-video">Video fullscreen</option>
@@ -611,19 +612,19 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
         <option value="photo-collage">Collage</option>
         <option value="text-letter">Lettera</option>
       </TextField>
-      {draft.layout === 'photo-collage' && <TextField select data-qa="collage-format" label="Formato collage" value={resolveCollageFormat(draft.collageFormat)} onChange={(event) => changeCollageFormat(event.target.value as CollageFormat)} SelectProps={{ native: true }} helperText="Scegli la griglia: puoi metterne meno del massimo (anche un numero dispari). Le foto verticali e orizzontali vengono alternate automaticamente.">{COLLAGE_FORMAT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</TextField>}
+      {draft.layout === 'photo-collage' && <TextField select data-qa="collage-format" label="Formato collage" value={resolveCollageFormat(draft.collageFormat)} onChange={(event) => changeCollageFormat(event.target.value as CollageFormat)} slotProps={{ select: { native: true } }} helperText="Scegli la griglia: puoi metterne meno del massimo (anche un numero dispari). Le foto verticali e orizzontali vengono alternate automaticamente.">{COLLAGE_FORMAT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</TextField>}
       <TextField
         label="Durata (secondi)"
         type="number"
         value={draft.durationMs / 1000}
         onChange={(event) => setDraft((value) => value ? { ...value, durationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 } : value)}
-        inputProps={{ min: 3, max: 300 }}
+        slotProps={{ htmlInput: { min: 3, max: 300 } }}
         helperText={isVideoLayout ? 'In presentazione TV la scena avanza automaticamente a fine video.' : undefined}
       />
       <Stack direction="row" spacing={1} flexWrap="wrap">
-        <Button data-qa="add-text-block" size="small" onClick={addText} disabled={!allowsText || atBlockLimit}>Aggiungi testo</Button>
+        <Button data-qa="add-text-block" size="small" onClick={addText} disabled={atBlockLimit}>Aggiungi testo</Button>
         {allowsImages && <Button data-qa="upload-image" size="small" component="label" startIcon={<CloudUploadRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica foto'}<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={upload} /></Button>}
-        {allowsVideos && <Button data-qa="upload-video" size="small" component="label" startIcon={<VideocamRoundedIcon />} disabled={isUploading || atBlockLimit}>{isUploading ? 'Caricamento…' : 'Carica video'}<input hidden type="file" accept="video/mp4,video/webm,video/quicktime" onChange={upload} /></Button>}
+        {allowsVideos && <Button data-qa="upload-video" size="small" component="label" startIcon={<VideocamRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica video'}<input hidden type="file" accept="video/mp4,video/webm,video/quicktime" onChange={upload} /></Button>}
         {draft.layout === 'photo-collage' && selectedMediaIds.length > 1 && <Button data-qa="arrange-collage" size="small" onClick={() => setDraft((value) => value ? { ...value, blocks: arrangeCollageByOrientation(value.blocks, media) } : value)}>Disponi per orientamento</Button>}
       </Stack>
       {sceneMedia.length > 0 && (allowsImages || allowsVideos) && <Stack data-qa="media-library" spacing={.75}>
@@ -633,7 +634,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
             {draft.layout === 'photo-collage'
               ? `Seleziona da 1 a ${collageImageSlots} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${collageImageSlots}). Trascina le selezionate per riordinarle; puoi aggiungere anche un testo.`
               : isVideoLayout
-                ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena.'
+                ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena; puoi aggiungere anche un testo.'
                 : canReorderPhotos
                   ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
                   : 'Le foto caricate qui restano disponibili solo in questa scena.'}

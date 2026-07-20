@@ -90,7 +90,7 @@ export function UnlockPage() {
           <TextField
             value={pin}
             onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 12))}
-            inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', maxLength: 12, 'aria-label': 'PIN di accesso', 'data-qa': 'unlock-pin' }}
+            slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '[0-9]*', maxLength: 12, 'aria-label': 'PIN di accesso', 'data-qa': 'unlock-pin' } }}
             autoComplete="one-time-code"
             type="password"
             label="Il tuo PIN"

@@ -12,7 +12,7 @@
 | player | `book-closing` / `book-reread` / `book-closing-index` | Pagina finale, rileggi e indice |
 | player | `book-chapter-opener` / `book-chapter-continue` | Apertura capitolo (anche senza scene / senza «CAPITOLO N») e CTA Continua/Apri |
 | player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-caption` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5, testo overlay opzionale): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
-| player | `book-video-page` / `book-video` | Scena video fullscreen e elemento `<video>` |
+| player | `book-video-page` / `book-video` / `book-video-caption` | Scena video fullscreen, elemento `<video>` e testo overlay opzionale |
 | player | `book-diptych-page` / `book-diptych-caption` | Due foto con annotazione opzionale in basso |
 | player | `book-caption-page` / `book-caption-image` / `book-caption-text` | Foto e annotazione |
 | player | `book-index-toggle` / `book-index` | Indice discreto: titolo; numero solo se il capitolo ha scene |
