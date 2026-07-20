@@ -8,6 +8,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import PhotoLibraryRoundedIcon from '@mui/icons-material/PhotoLibraryRounded';
 import PreviewRoundedIcon from '@mui/icons-material/PreviewRounded';
 import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
@@ -15,6 +16,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { maxBlocksForLayout, validatePublication, validateSceneForPublication, type Chapter, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story } from '@capitolo30/shared';
 import { ApiError, api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
@@ -59,6 +61,8 @@ function message(error: unknown) {
 }
 
 export function AdminPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [selectedChapter, setSelectedChapter] = useState<string>();
   const [selectedScene, setSelectedScene] = useState<string>();
@@ -68,6 +72,11 @@ export function AdminPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<Chapter>();
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
+  const [deepLink, setDeepLink] = useState<{ chapter?: string; scene?: string } | null>(() => (
+    searchParams.get('chapter') || searchParams.get('scene')
+      ? { chapter: searchParams.get('chapter') ?? undefined, scene: searchParams.get('scene') ?? undefined }
+      : null
+  ));
   const session = useQuery({ queryKey: ['auth-session'], queryFn: () => api<{ user: { name: string } | null }>('/auth/session') });
   const stories = useQuery({ queryKey: ['stories'], queryFn: () => api<{ stories: Story[] }>('/admin/stories'), enabled: Boolean(session.data?.user) });
   const storyId = stories.data?.stories[0]?.id;
@@ -76,9 +85,26 @@ export function AdminPage() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: ['editor', storyId] }), [queryClient, storyId]);
   const fail = useCallback((value: unknown) => setError(message(value)), []);
-  useEffect(() => { if (data && !data.chapters.some((chapter) => chapter.id === selectedChapter)) setSelectedChapter(data.chapters[0]?.id); }, [data, selectedChapter]);
+  useEffect(() => {
+    if (!data || !deepLink) return;
+    const { chapter, scene } = deepLink;
+    if (scene) {
+      const target = data.scenes.find((item) => item.id === scene);
+      if (target) {
+        setSelectedChapter(target.chapterId);
+        setSelectedScene(target.id);
+        setDeepLink(null);
+        setSearchParams({}, { replace: true });
+        return;
+      }
+    }
+    if (chapter && data.chapters.some((item) => item.id === chapter)) setSelectedChapter(chapter);
+    setDeepLink(null);
+    setSearchParams({}, { replace: true });
+  }, [data, deepLink, setSearchParams]);
+  useEffect(() => { if (deepLink) return; if (data && !data.chapters.some((chapter) => chapter.id === selectedChapter)) setSelectedChapter(data.chapters[0]?.id); }, [data, deepLink, selectedChapter]);
   const chapterScenes = useMemo(() => data?.scenes.filter((scene) => scene.chapterId === selectedChapter).sort((a, b) => a.order - b.order) ?? [], [data, selectedChapter]);
-  useEffect(() => { if (!chapterScenes.some((scene) => scene.id === selectedScene)) setSelectedScene(chapterScenes[0]?.id); }, [chapterScenes, selectedScene]);
+  useEffect(() => { if (deepLink) return; if (!chapterScenes.some((scene) => scene.id === selectedScene)) setSelectedScene(chapterScenes[0]?.id); }, [chapterScenes, deepLink, selectedScene]);
   const activeScene = chapterScenes.find((scene) => scene.id === selectedScene);
   const updateCache = useCallback((updater: (value: EditorData) => EditorData) => queryClient.setQueryData<EditorData>(['editor', storyId], (old) => old ? updater(old) : old), [queryClient, storyId]);
   const onSceneSaved = useCallback((scene: Scene) => updateCache((value) => {
@@ -129,7 +155,7 @@ export function AdminPage() {
   if (!data || !storyId) return <Box sx={{ p: 4 }}>Caricamento dell'editor…</Box>;
   return <Box data-qa="story-editor" sx={{ height: '100vh', boxSizing: 'border-box', overflow: 'hidden', p: { xs: 1.5, md: 2 }, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 1.5 }}>
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}><Box><Typography variant="h2" sx={{ fontSize: '2.4rem' }}>{data.story.title}</Typography><Typography color="text.secondary">{data.hasUnpublishedChanges ? 'Modifiche non pubblicate' : data.publication ? `Pubblicato · versione ${data.publication.version}` : 'Bozza privata'} · {session.data.user.name}</Typography></Box><Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 48 }, '& .MuiChip-root': { height: 48, '& .MuiChip-label': { px: 2, fontSize: '1rem' } }, '& .MuiIconButton-root': { width: 48, height: 48 } }}><Chip label={data.hasUnpublishedChanges ? 'Da pubblicare' : data.publication ? 'Pubblicato' : 'Bozza'} color={data.hasUnpublishedChanges ? 'warning' : 'primary'} /><Button data-qa="preview-draft" startIcon={<PreviewRoundedIcon />} onClick={() => window.location.assign(`/admin/preview/${storyId}`)}>Anteprima</Button><Button data-qa="admin-settings" startIcon={<SettingsRoundedIcon />} onClick={() => setSettingsOpen(true)}>Impostazioni</Button><Button data-qa="publish-story" variant="contained" startIcon={<PublishRoundedIcon />} onClick={() => publish.mutate()} disabled={publish.isPending || !data.hasUnpublishedChanges}>Pubblica</Button><IconButton data-qa="admin-logout" aria-label="Esci" onClick={logout}><LogoutRoundedIcon /></IconButton></Stack></Stack>
+      <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}><Box><Typography variant="h2" sx={{ fontSize: '2.4rem' }}>{data.story.title}</Typography><Typography color="text.secondary">{data.hasUnpublishedChanges ? 'Modifiche non pubblicate' : data.publication ? `Pubblicato · versione ${data.publication.version}` : 'Bozza privata'} · {session.data.user.name}</Typography></Box><Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 48 }, '& .MuiChip-root': { height: 48, '& .MuiChip-label': { px: 2, fontSize: '1rem' } }, '& .MuiIconButton-root': { width: 48, height: 48 } }}><Chip label={data.hasUnpublishedChanges ? 'Da pubblicare' : data.publication ? 'Pubblicato' : 'Bozza'} color={data.hasUnpublishedChanges ? 'warning' : 'primary'} /><Button data-qa="open-gallery" startIcon={<PhotoLibraryRoundedIcon />} onClick={() => navigate('/admin/galleria')}>Galleria</Button><Button data-qa="preview-draft" startIcon={<PreviewRoundedIcon />} onClick={() => window.location.assign(`/admin/preview/${storyId}`)}>Anteprima</Button><Button data-qa="admin-settings" startIcon={<SettingsRoundedIcon />} onClick={() => setSettingsOpen(true)}>Impostazioni</Button><Button data-qa="publish-story" variant="contained" startIcon={<PublishRoundedIcon />} onClick={() => publish.mutate()} disabled={publish.isPending || !data.hasUnpublishedChanges}>Pubblica</Button><IconButton data-qa="admin-logout" aria-label="Esci" onClick={logout}><LogoutRoundedIcon /></IconButton></Stack></Stack>
       {notice && <AutoDismissAlert severity="success" messageKey={notice} onDismiss={() => setNotice(undefined)} onClose={() => setNotice(undefined)}>{notice}</AutoDismissAlert>}
       {error && <AutoDismissAlert severity="error" messageKey={error} onDismiss={() => setError(undefined)} onClose={() => setError(undefined)}>{error}</AutoDismissAlert>}
       {data.issues.length > 0 && <AutoDismissAlert data-qa="publish-issues" severity="warning" messageKey={data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>{data.issues.length} problemi da correggere prima di pubblicare.</AutoDismissAlert>}

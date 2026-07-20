@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import type { PlaybackStory } from '@capitolo30/shared';
 import { api } from './api/client.js';
+import { AdminGalleryPage } from './features/admin/AdminGalleryPage.js';
 import { AdminPage } from './features/admin/AdminPage.js';
 import { AdminPreviewPage } from './features/admin/AdminPreviewPage.js';
 import { StoryPlayer } from './features/player/StoryPlayer.js';
@@ -24,5 +25,5 @@ function StoryRoute({ present }: { present: boolean }) {
 }
 
 export function App() {
-  return <Routes><Route path="/" element={<UnlockPage />} /><Route path="/story/:slug" element={<StoryRoute present={false} />} /><Route path="/story/:slug/present" element={<StoryRoute present />} /><Route path="/admin" element={<AdminPage />} /><Route path="/admin/preview/:storyId" element={<AdminPreviewPage />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
+  return <Routes><Route path="/" element={<UnlockPage />} /><Route path="/story/:slug" element={<StoryRoute present={false} />} /><Route path="/story/:slug/present" element={<StoryRoute present />} /><Route path="/admin" element={<AdminPage />} /><Route path="/admin/galleria" element={<AdminGalleryPage />} /><Route path="/admin/preview/:storyId" element={<AdminPreviewPage />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>;
 }
