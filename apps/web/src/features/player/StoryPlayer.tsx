@@ -158,59 +158,31 @@ function ImageAnnotationDialog({ open, onClose, scene }: { open: boolean; onClos
   </Dialog>;
 }
 
+const letterPaperSx = {
+  maxHeight: 'calc(100dvh - 128px)',
+  overflowY: 'auto',
+  p: { xs: '42px 28px 34px', md: '54px 64px 48px' },
+  color: bookInk,
+  backgroundColor: bookPaper,
+  backgroundImage: 'linear-gradient(90deg, transparent 0, transparent 42px, rgba(193,104,104,.22) 42px, rgba(193,104,104,.22) 44px, transparent 44px), repeating-linear-gradient(to bottom, transparent 0, transparent 30px, rgba(126,157,188,.28) 31px, transparent 32px)',
+  backgroundSize: '100% 100%, 100% 32px',
+  boxShadow: '0 28px 70px rgba(0,0,0,.43)',
+  border: '1px solid rgba(111,72,60,.18)',
+  borderRadius: { xs: 1.5, md: .5 }
+} as const;
+
 function LetterScene({ scene }: { scene: PlaybackScene }) {
-  const [letterState, setLetterState] = useState<'sealed' | 'opening' | 'extracted'>('sealed');
   const reducedMotion = useReducedMotion();
-  const isOpening = letterState !== 'sealed';
-  const isExtracted = letterState === 'extracted';
-
-  useEffect(() => setLetterState('sealed'), [scene.id]);
-  useEffect(() => {
-    if (letterState !== 'opening') return;
-    const timer = window.setTimeout(() => setLetterState('extracted'), reducedMotion ? 0 : 620);
-    return () => window.clearTimeout(timer);
-  }, [letterState, reducedMotion]);
-
-  const paperTransition = reducedMotion ? { duration: 0 } : { duration: .82, delay: .18, ease: [0.22, 1, 0.36, 1] as const };
-  return <Box data-qa="book-letter-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: { xs: 2, md: 5 }, overflow: 'hidden', background: 'radial-gradient(circle at 50% 15%, #4A303A, #171315 68%)' }}>
-    <Box data-qa="letter-envelope-stage" sx={{ position: 'relative', width: 'min(100%, 720px)', minHeight: { xs: 520, md: 620 }, display: 'grid', placeItems: 'center' }}>
-      <motion.div
-        initial={false}
-        animate={isExtracted ? { y: 158, scale: .94 } : { y: 0, scale: 1 }}
-        transition={reducedMotion ? { duration: 0 } : { duration: .7, ease: [0.22, 1, 0.36, 1] }}
-        style={{ position: 'absolute', zIndex: 1, width: 'min(100%, 620px)' }}
-      >
-        <Box
-          component="button"
-          type="button"
-          data-qa="letter-envelope-trigger"
-          aria-label={isExtracted ? 'Lettera aperta' : 'Apri la lettera sigillata'}
-          aria-expanded={isExtracted}
-          onClick={() => setLetterState('opening')}
-          disabled={isOpening}
-          sx={{
-            position: 'relative', display: 'block', width: '100%', aspectRatio: '1.58', p: 0, border: 0, borderRadius: 1.5, overflow: 'visible', cursor: isOpening ? 'default' : 'pointer', background: '#D9B89A', boxShadow: '0 24px 45px rgba(0,0,0,.36)',
-            '&:focus-visible': { outline: '3px solid #FFF8F4', outlineOffset: 6 },
-            '&:not(:disabled):hover': { transform: 'translateY(-5px)', boxShadow: '0 30px 52px rgba(0,0,0,.44)' },
-            transition: 'transform .25s ease, box-shadow .25s ease'
-          }}
-        >
-          <Box aria-hidden sx={{ position: 'absolute', inset: 0, borderRadius: 1.5, overflow: 'hidden', background: 'linear-gradient(145deg, #E8C9AA, #C99D7C)' }}>
-            <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '72%', background: 'linear-gradient(35deg, transparent 49.4%, rgba(115,70,54,.22) 50%, transparent 50.7%), linear-gradient(-35deg, transparent 49.4%, rgba(115,70,54,.22) 50%, transparent 50.7%)' }} />
-            <motion.div initial={false} animate={isOpening ? { rotateX: -172 } : { rotateX: 0 }} transition={reducedMotion ? { duration: 0 } : { duration: .58, ease: [0.32, 0, 0.2, 1] }} style={{ position: 'absolute', inset: 0, transformOrigin: '50% 0%' }}>
-              <Box sx={{ position: 'absolute', inset: 0, clipPath: 'polygon(0 0, 100% 0, 50% 66%)', background: 'linear-gradient(180deg, #F0D6B9, #D5AB8A)', borderBottom: '1px solid rgba(105,62,47,.25)' }} />
-            </motion.div>
-          </Box>
-          <Box sx={{ position: 'absolute', zIndex: 2, left: '50%', top: '44%', transform: 'translate(-50%, -50%)' }}><motion.div initial={false} animate={isOpening ? { opacity: 0, y: 20, scale: .78, rotate: -12 } : { opacity: 1, y: 0, scale: 1, rotate: 0 }} transition={reducedMotion ? { duration: 0 } : { duration: .28, ease: 'easeIn' }}><Box data-qa="letter-wax-seal" aria-hidden sx={{ width: { xs: 68, md: 82 }, height: { xs: 68, md: 82 }, display: 'grid', placeItems: 'center', borderRadius: '50%', color: '#F6D6C0', fontFamily: 'Cormorant Garamond, serif', fontSize: { xs: '2.2rem', md: '2.65rem' }, fontWeight: 700, lineHeight: 1, background: 'radial-gradient(circle at 33% 27%, #C65C55, #8E302E 68%, #68211F)', border: '2px solid rgba(89,25,25,.58)', boxShadow: 'inset 3px 3px 7px rgba(255,210,190,.32), inset -5px -5px 9px rgba(68,18,18,.38), 0 5px 8px rgba(66,29,23,.33)' }}>30</Box></motion.div></Box>
-        </Box>
-      </motion.div>
-
-      <motion.div initial={false} animate={isExtracted ? { y: 0, opacity: 1, rotate: 0, scale: 1 } : { y: 184, opacity: 0, rotate: -2, scale: .96 }} transition={paperTransition} style={{ position: 'relative', zIndex: 2, width: 'min(100%, 650px)', pointerEvents: isExtracted ? 'auto' : 'none' }}>
-        <Box data-qa="letter-paper" sx={{ maxHeight: 'calc(100dvh - 128px)', overflowY: 'auto', p: { xs: '42px 28px 34px', md: '54px 64px 48px' }, color: bookInk, backgroundColor: bookPaper, backgroundImage: 'linear-gradient(90deg, transparent 0, transparent 42px, rgba(193,104,104,.22) 42px, rgba(193,104,104,.22) 44px, transparent 44px), repeating-linear-gradient(to bottom, transparent 0, transparent 30px, rgba(126,157,188,.28) 31px, transparent 32px)', backgroundSize: '100% 100%, 100% 32px', boxShadow: '0 28px 70px rgba(0,0,0,.43)', border: '1px solid rgba(111,72,60,.18)', borderRadius: { xs: 1.5, md: .5 } }}>
-          <StoryCopy scene={scene} onPaper />
-        </Box>
-      </motion.div>
-    </Box>
+  return <Box data-qa="book-letter-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: { xs: 2, md: 5 }, overflow: 'hidden', background: 'radial-gradient(circle at 50% 18%, #4A303A, #171315 70%)' }}>
+    <motion.div
+      initial={reducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={reducedMotion ? { duration: 0 } : { duration: .55, ease: 'easeOut' }}
+      style={{ width: 'min(100%, 650px)' }}
+      data-qa="letter-note-stage"
+    >
+      <Box data-qa="letter-paper" sx={letterPaperSx}><StoryCopy scene={scene} onPaper /></Box>
+    </motion.div>
   </Box>;
 }
 
@@ -294,6 +266,7 @@ function BookPlayer({ playback, present }: { playback: PlaybackStory; present: b
   const current = pages[pageIndex];
 
   const change = useCallback((delta: number) => setPageIndex((value) => Math.max(0, Math.min(pages.length - 1, value + delta))), [pages.length]);
+
   const goToChapter = useCallback((chapterId: string) => {
     const target = pages.findIndex((page) => page.kind === 'chapter' && page.chapter.id === chapterId);
     if (target >= 0) setPageIndex(target);
