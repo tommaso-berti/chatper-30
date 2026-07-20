@@ -1,4 +1,4 @@
-import type { ChapterTravel, CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout, StoryCoverImage } from '@capitolo30/shared';
+import type { CollageFormat, ContentBlock, MediaKind, PlaybackStory, SceneLayout, StoryCoverImage } from '@capitolo30/shared';
 
 export type DbStory = {
   _id: string;
@@ -14,12 +14,25 @@ export type DbStory = {
   updatedAt: Date;
   publishedAt: Date | null;
 };
+/** Legacy travel field kept only for draft backfill reads; cleared after migration. */
+export type DbLegacyTravel = { year: number; place?: string | null };
+export type DbSection = {
+  _id: string;
+  storyId: string;
+  title: string;
+  subtitle: string;
+  order: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
 export type DbChapter = {
   _id: string;
   storyId: string;
   title: string;
   subtitle: string;
-  travel?: ChapterTravel | null;
+  sectionId?: string | null;
+  /** @deprecated Cleared by travel→sections backfill. */
+  travel?: DbLegacyTravel | null;
   order: number;
   createdAt: Date;
   updatedAt: Date;

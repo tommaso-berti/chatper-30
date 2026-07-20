@@ -1,5 +1,5 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, IconButton, List, ListItemButton, Paper, Slider, Stack, Switch, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl, IconButton, InputLabel, List, ListItemButton, MenuItem, Paper, Select, Slider, Stack, TextField, Typography } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
@@ -19,20 +19,99 @@ import { SortableContext, arrayMove, rectSortingStrategy, useSortable, verticalL
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { COLLAGE_FORMAT_OPTIONS, COLLAGE_MAX_TEXT_BLOCKS, collageSlotCount, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Story, type StoryCoverImage } from '@capitolo30/shared';
+import { COLLAGE_FORMAT_OPTIONS, COLLAGE_MAX_TEXT_BLOCKS, collageSlotCount, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Section, type Story, type StoryCoverImage } from '@capitolo30/shared';
 import { ApiError, api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
 
-type EditorData = { story: Story; chapters: Chapter[]; scenes: Scene[]; media: MediaAsset[]; publication: { version: number; publishedAt: string } | null; hasUnpublishedChanges: boolean; issues: PublishIssue[] };
-type DeleteTarget = { type: 'chapter' | 'scene'; id: string; label: string } | null;
+type EditorData = {
+  story: Story;
+  sections: Section[];
+  chapters: Chapter[];
+  scenes: Scene[];
+  media: MediaAsset[];
+  publication: { version: number; publishedAt: string } | null;
+  hasUnpublishedChanges: boolean;
+  issues: PublishIssue[];
+};
+type DeleteTarget = { type: 'chapter' | 'scene' | 'section'; id: string; label: string } | null;
+type OutlineSlot =
+  | { kind: 'chapter'; chapter: Chapter }
+  | { kind: 'section'; sectionId: string; chapters: Chapter[] };
 
 function mediaKind(asset: MediaAsset) {
   return asset.kind ?? (asset.mimeType.startsWith('video/') ? 'video' : 'image');
 }
 
-function travelBadge(chapter: Chapter) {
-  if (!chapter.travel) return null;
-  return chapter.travel.place ? `${chapter.travel.year} · ${chapter.travel.place}` : String(chapter.travel.year);
+function outlineSlotId(slot: OutlineSlot) {
+  return slot.kind === 'section' ? `section:${slot.sectionId}` : `chapter:${slot.chapter.id}`;
+}
+
+function sectionIdsInOutlineOrder(sections: Section[], chapters: Chapter[]): string[] {
+  const used: string[] = [];
+  for (const chapter of [...chapters].sort((a, b) => a.order - b.order)) {
+    if (chapter.sectionId && !used.includes(chapter.sectionId)) used.push(chapter.sectionId);
+  }
+  const empty = [...sections]
+    .sort((a, b) => a.order - b.order)
+    .map((section) => section.id)
+    .filter((id) => !used.includes(id));
+  return [...used, ...empty];
+}
+
+/** Top-level outline slots: standalone chapters and whole section blocks. */
+function buildOutlineSlots(chapters: Chapter[]): OutlineSlot[] {
+  const sorted = [...chapters].sort((a, b) => a.order - b.order);
+  const slots: OutlineSlot[] = [];
+  const placed = new Set<string>();
+  for (const chapter of sorted) {
+    if (!chapter.sectionId) {
+      slots.push({ kind: 'chapter', chapter });
+      continue;
+    }
+    if (placed.has(chapter.sectionId)) continue;
+    placed.add(chapter.sectionId);
+    slots.push({
+      kind: 'section',
+      sectionId: chapter.sectionId,
+      chapters: sorted.filter((item) => item.sectionId === chapter.sectionId)
+    });
+  }
+  return slots;
+}
+
+function flattenOutlineSlots(slots: OutlineSlot[]): Chapter[] {
+  return slots
+    .flatMap((slot) => slot.kind === 'chapter' ? [slot.chapter] : slot.chapters)
+    .map((chapter, order) => ({ ...chapter, order }));
+}
+
+function moveOutlineSlot(slots: OutlineSlot[], activeId: string, overId: string): OutlineSlot[] | null {
+  const from = slots.findIndex((slot) => outlineSlotId(slot) === activeId);
+  const to = slots.findIndex((slot) => outlineSlotId(slot) === overId);
+  if (from < 0 || to < 0 || from === to) return null;
+  return arrayMove(slots, from, to);
+}
+
+function moveSectionBlock(chapters: Chapter[], sectionId: string, direction: -1 | 1): Chapter[] | null {
+  const slots = buildOutlineSlots(chapters);
+  const from = slots.findIndex((slot) => slot.kind === 'section' && slot.sectionId === sectionId);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= slots.length) return null;
+  return flattenOutlineSlots(arrayMove(slots, from, to));
+}
+
+function reorderChaptersWithinSection(chapters: Chapter[], sectionId: string, activeChapterId: string, overChapterId: string): Chapter[] | null {
+  const slots = buildOutlineSlots(chapters);
+  const slotIndex = slots.findIndex((slot) => slot.kind === 'section' && slot.sectionId === sectionId);
+  if (slotIndex < 0) return null;
+  const slot = slots[slotIndex] as Extract<OutlineSlot, { kind: 'section' }>;
+  const from = slot.chapters.findIndex((chapter) => chapter.id === activeChapterId);
+  const to = slot.chapters.findIndex((chapter) => chapter.id === overChapterId);
+  if (from < 0 || to < 0 || from === to) return null;
+  const nextSlots = slots.map((item, index) => (
+    index === slotIndex ? { ...slot, chapters: arrayMove(slot.chapters, from, to) } : item
+  ));
+  return flattenOutlineSlots(nextSlots);
 }
 
 function blockUsesMedia(block: ContentBlock, mediaId: string) {
@@ -114,7 +193,39 @@ function hasSceneChanges(sourceScene?: Scene, sourceDraft?: Scene) {
 
 function SortableRow({ id, children }: { id: string; children: React.ReactNode }) {
   const sortable = useSortable({ id });
-  return <Box ref={sortable.setNodeRef} {...sortable.attributes} {...sortable.listeners} sx={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition, cursor: 'grab' }}>{children}</Box>;
+  return (
+    <Box
+      ref={sortable.setNodeRef}
+      style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
+      {...sortable.attributes}
+      {...sortable.listeners}
+      sx={{ cursor: 'grab', opacity: sortable.isDragging ? .72 : 1, zIndex: sortable.isDragging ? 2 : 0 }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+function SortableHandleRow({
+  id,
+  children
+}: {
+  id: string;
+  children: (drag: {
+    attributes: ReturnType<typeof useSortable>['attributes'];
+    listeners: ReturnType<typeof useSortable>['listeners'];
+  }) => React.ReactNode;
+}) {
+  const sortable = useSortable({ id });
+  return (
+    <Box
+      ref={sortable.setNodeRef}
+      style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
+      sx={{ opacity: sortable.isDragging ? .72 : 1, zIndex: sortable.isDragging ? 2 : 0 }}
+    >
+      {children({ attributes: sortable.attributes, listeners: sortable.listeners })}
+    </Box>
+  );
 }
 
 function reorderImageBlocks(blocks: ContentBlock[], activeId: string, overId: string): ContentBlock[] {
@@ -220,6 +331,7 @@ export function AdminPage() {
   const [error, setError] = useState<string>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<Chapter>();
+  const [editingSection, setEditingSection] = useState<Section>();
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
   const [deepLink, setDeepLink] = useState<{ chapter?: string; scene?: string } | null>(() => (
     searchParams.get('chapter') || searchParams.get('scene')
@@ -271,12 +383,29 @@ export function AdminPage() {
     return { ...value, media, scenes, story, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
   }), [updateCache]);
 
-  const createChapter = useMutation({ mutationFn: () => api<Chapter>(`/admin/stories/${storyId}/chapters`, { method: 'POST', body: JSON.stringify({ title: 'Nuovo capitolo', subtitle: '' }) }), onSuccess: async (chapter) => { await refresh(); setSelectedChapter(chapter.id); }, onError: fail });
+  const createSection = useMutation({
+    mutationFn: () => api<Section>(`/admin/stories/${storyId}/sections`, { method: 'POST', body: JSON.stringify({ title: 'Nuova sezione', subtitle: '' }) }),
+    onSuccess: async (section) => { await refresh(); setEditingSection(section); },
+    onError: fail
+  });
+  const createChapter = useMutation({
+    mutationFn: (sectionId: string | null = null) => api<Chapter>(`/admin/stories/${storyId}/chapters`, {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Nuovo capitolo', subtitle: '', sectionId })
+    }),
+    onSuccess: async (chapter) => { await refresh(); setSelectedChapter(chapter.id); },
+    onError: fail
+  });
   const createScene = useMutation({ mutationFn: () => api<Scene>(`/admin/stories/${storyId}/scenes`, { method: 'POST', body: JSON.stringify({ chapterId: selectedChapter, layout: 'image-caption' }) }), onSuccess: async (scene) => { await refresh(); setSelectedScene(scene.id); }, onError: fail });
   const duplicate = useMutation({ mutationFn: (id: string) => api<Scene>(`/admin/scenes/${id}/duplicate`, { method: 'POST' }), onSuccess: async (scene) => { await refresh(); setSelectedScene(scene.id); }, onError: fail });
   const publish = useMutation({ mutationFn: () => api<{ version: number; unchanged: boolean }>(`/admin/stories/${storyId}/publish`, { method: 'POST' }), onSuccess: async (result) => { setNotice(result.unchanged ? 'La versione pubblicata è già aggiornata.' : `Pubblicata versione ${result.version}.`); await refresh(); }, onError: fail });
   const deleteMutation = useMutation({
-    mutationFn: (target: Exclude<DeleteTarget, null>) => api(target.type === 'chapter' ? `/admin/chapters/${target.id}` : `/admin/scenes/${target.id}`, { method: 'DELETE' }),
+    mutationFn: (target: Exclude<DeleteTarget, null>) => api(
+      target.type === 'chapter' ? `/admin/chapters/${target.id}`
+        : target.type === 'section' ? `/admin/sections/${target.id}`
+          : `/admin/scenes/${target.id}`,
+      { method: 'DELETE' }
+    ),
     onSuccess: async (_, target) => {
       if (target.type === 'scene') {
         setDeletedSceneId(target.id);
@@ -290,12 +419,85 @@ export function AdminPage() {
   useEffect(() => {
     if (deletedSceneId && chapterScenes.some((scene) => scene.id === deletedSceneId)) setDeletedSceneId(undefined);
   }, [chapterScenes, deletedSceneId]);
+  const persistChapterOrder = async (nextChapters: Chapter[]) => {
+    if (!storyId) return;
+    const sections = data?.sections ?? [];
+    const nextSectionIds = sectionIdsInOutlineOrder(sections, nextChapters);
+    const nextSections = nextSectionIds.map((id, order) => ({ ...sections.find((item) => item.id === id)!, order }));
+    updateCache((value) => ({
+      ...value,
+      chapters: nextChapters,
+      sections: nextSections,
+      hasUnpublishedChanges: true
+    }));
+    try {
+      await api(`/admin/stories/${storyId}/chapters/reorder`, {
+        method: 'POST',
+        body: JSON.stringify({ ids: nextChapters.map((chapter) => chapter.id) })
+      });
+      await api(`/admin/stories/${storyId}/sections/reorder`, {
+        method: 'POST',
+        body: JSON.stringify({ ids: nextSectionIds })
+      });
+    } catch (reason) {
+      fail(reason);
+      await refresh();
+    }
+  };
   const reorder = async (kind: 'chapters' | 'scenes', event: DragEndEvent) => {
     if (!event.over || event.active.id === event.over.id || !data || !storyId) return;
-    const items = kind === 'chapters' ? data.chapters : chapterScenes;
-    const from = items.findIndex((item) => item.id === event.active.id); const to = items.findIndex((item) => item.id === event.over!.id);
-    const ids = kind === 'chapters' ? arrayMove(data.chapters, from, to).map((item) => item.id) : arrayMove(chapterScenes, from, to).map((item) => item.id);
-    try { await api(kind === 'chapters' ? `/admin/stories/${storyId}/chapters/reorder` : `/admin/chapters/${selectedChapter}/scenes/reorder`, { method: 'POST', body: JSON.stringify({ ids }) }); await refresh(); } catch (reason) { fail(reason); }
+    if (kind === 'chapters') {
+      // Slot-level reorder: top-level chapters and whole section blocks share one list.
+      const slots = buildOutlineSlots(data.chapters);
+      const nextSlots = moveOutlineSlot(slots, String(event.active.id), String(event.over.id));
+      if (!nextSlots) return;
+      await persistChapterOrder(flattenOutlineSlots(nextSlots));
+      return;
+    }
+    const from = chapterScenes.findIndex((item) => item.id === event.active.id);
+    const to = chapterScenes.findIndex((item) => item.id === event.over!.id);
+    if (from < 0 || to < 0) return;
+    const ids = arrayMove(chapterScenes, from, to).map((item) => item.id);
+    try { await api(`/admin/chapters/${selectedChapter}/scenes/reorder`, { method: 'POST', body: JSON.stringify({ ids }) }); await refresh(); } catch (reason) { fail(reason); }
+  };
+  const moveSection = async (sectionId: string, direction: -1 | 1) => {
+    if (!data || !storyId) return;
+    const sections = data.sections ?? [];
+    const used = new Set(
+      data.chapters.map((chapter) => chapter.sectionId).filter((id): id is string => Boolean(id))
+    );
+
+    if (!used.has(sectionId)) {
+      const orderedIds = sectionIdsInOutlineOrder(sections, data.chapters);
+      const from = orderedIds.indexOf(sectionId);
+      const to = from + direction;
+      if (from < 0 || to < 0 || to >= orderedIds.length || used.has(orderedIds[to]!)) return;
+      const nextIds = arrayMove(orderedIds, from, to);
+      const nextSections = nextIds.map((id, order) => ({ ...sections.find((item) => item.id === id)!, order }));
+      updateCache((value) => ({ ...value, sections: nextSections, hasUnpublishedChanges: true }));
+      try {
+        await api(`/admin/stories/${storyId}/sections/reorder`, { method: 'POST', body: JSON.stringify({ ids: nextIds }) });
+      } catch (reason) {
+        fail(reason);
+        await refresh();
+      }
+      return;
+    }
+
+    const nextChapters = moveSectionBlock(data.chapters, sectionId, direction);
+    if (!nextChapters) return;
+    await persistChapterOrder(nextChapters);
+  };
+  const moveNestedChapter = async (sectionId: string, chapterId: string, direction: -1 | 1) => {
+    if (!data || !storyId) return;
+    const sorted = [...data.chapters].sort((a, b) => a.order - b.order);
+    const siblings = sorted.filter((chapter) => chapter.sectionId === sectionId);
+    const from = siblings.findIndex((chapter) => chapter.id === chapterId);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= siblings.length) return;
+    const next = reorderChaptersWithinSection(data.chapters, sectionId, chapterId, siblings[to]!.id);
+    if (!next) return;
+    await persistChapterOrder(next);
   };
   const logout = async () => { try { const result = await api<{ logoutUrl: string | null }>('/auth/logout', { method: 'POST' }); window.location.assign(result.logoutUrl ?? '/admin'); } catch (reason) { fail(reason); } };
 
@@ -303,6 +505,16 @@ export function AdminPage() {
   if (!session.data?.user) return <Box data-qa="admin-login-page" sx={{ minHeight: '100vh', display: 'grid', placeItems: 'center', p: 3 }}><Paper sx={{ p: 5, textAlign: 'center', maxWidth: 450 }}><Typography variant="h2" sx={{ fontSize: '3rem' }}>Editor</Typography><Typography color="text.secondary" sx={{ my: 2 }}>Accedi per continuare a scrivere la storia.</Typography><Button data-qa="admin-login" variant="contained" href={apiUrl('/auth/login')}>Accedi con Auth0</Button></Paper></Box>;
   if (editor.isError) return <Box sx={{ p: 4 }}><Alert severity="error">{message(editor.error)}</Alert></Box>;
   if (!data || !storyId) return <Box sx={{ p: 4 }}>Caricamento dell'editor…</Box>;
+  const outlineSlots = buildOutlineSlots(data.chapters);
+  const slotIds = outlineSlots.map(outlineSlotId);
+  const sectionById = new Map((data.sections ?? []).map((section) => [section.id, section]));
+  const usedSectionIds = new Set(
+    data.chapters.map((chapter) => chapter.sectionId).filter((id): id is string => Boolean(id))
+  );
+  const emptySections = [...(data.sections ?? [])]
+    .sort((a, b) => a.order - b.order)
+    .filter((section) => !usedSectionIds.has(section.id));
+  const emptySectionOrder = emptySections.map((section) => section.id);
   return <Box data-qa="story-editor" sx={{ height: '100vh', boxSizing: 'border-box', overflow: 'hidden', p: { xs: 1.5, md: 2 }, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 1.5 }}>
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}><Box><Typography variant="h2" sx={{ fontSize: '2.4rem' }}>{data.story.title}</Typography><Typography color="text.secondary">{data.hasUnpublishedChanges ? 'Modifiche non pubblicate' : data.publication ? `Pubblicato · versione ${data.publication.version}` : 'Bozza privata'} · {session.data.user.name}</Typography></Box><Stack direction="row" spacing={1} flexWrap="wrap" alignItems="center" sx={{ '& .MuiButton-root': { minHeight: 48 }, '& .MuiChip-root': { height: 48, '& .MuiChip-label': { px: 2, fontSize: '1rem' } }, '& .MuiIconButton-root': { width: 48, height: 48 } }}><Chip label={data.hasUnpublishedChanges ? 'Da pubblicare' : data.publication ? 'Pubblicato' : 'Bozza'} color={data.hasUnpublishedChanges ? 'warning' : 'primary'} /><Button data-qa="open-gallery" startIcon={<PhotoLibraryRoundedIcon />} onClick={() => navigate('/admin/galleria')}>Galleria</Button><Button data-qa="preview-draft" startIcon={<PreviewRoundedIcon />} onClick={() => {
@@ -317,10 +529,117 @@ export function AdminPage() {
       {data.issues.length > 0 && <AutoDismissAlert data-qa="publish-issues" severity="warning" messageKey={data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>{data.issues.length} problemi da correggere prima di pubblicare.</AutoDismissAlert>}
     </Stack>
     <Box sx={{ minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '320px minmax(200px, .5fr) minmax(360px, 1.6fr)' }, gap: 2, alignItems: 'stretch' }}>
-      <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Capitoli</Typography><IconButton data-qa="create-chapter" aria-label="Nuovo capitolo" onClick={() => createChapter.mutate()}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('chapters', event)}><SortableContext items={data.chapters.map((chapter) => chapter.id)} strategy={verticalListSortingStrategy}><List disablePadding>{data.chapters.map((chapter) => {
-        const badge = travelBadge(chapter);
-        return <SortableRow key={chapter.id} id={chapter.id}><ListItemButton selected={chapter.id === selectedChapter} onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }} sx={{ borderRadius: 2, mb: .5 }}><Stack width="100%" spacing={.35}><Stack direction="row" justifyContent="space-between" alignItems="flex-start"><Typography fontWeight={700}>{chapter.title}</Typography><Stack direction="row"><IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton><IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack>{badge && <Chip data-qa={`chapter-travel-badge-${chapter.id}`} size="small" label={badge} sx={{ alignSelf: 'flex-start', height: 22 }} />}{!badge && chapter.subtitle && <Typography variant="caption" color="text.secondary" noWrap>{chapter.subtitle}</Typography>}</Stack></ListItemButton></SortableRow>;
-      })}</List></SortableContext></DndContext></Box></Paper>
+      <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}>
+          <Typography fontWeight={700}>Indice</Typography>
+          <Stack direction="row" spacing={.25}>
+            <IconButton data-qa="create-section" aria-label="Nuova sezione" onClick={() => createSection.mutate()}><AddRoundedIcon fontSize="small" /><Typography component="span" sx={{ fontSize: 11, ml: .25 }}>Sez.</Typography></IconButton>
+            <IconButton data-qa="create-chapter" aria-label="Nuovo capitolo" onClick={() => createChapter.mutate(null)}><AddRoundedIcon /></IconButton>
+          </Stack>
+        </Stack>
+        <Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('chapters', event)}>
+            <SortableContext items={slotIds} strategy={verticalListSortingStrategy}>
+              <List disablePadding>
+                {outlineSlots.map((slot, slotIndex) => {
+                  if (slot.kind === 'section') {
+                    const section = sectionById.get(slot.sectionId);
+                    if (!section) return null;
+                    const canMoveUp = slotIndex > 0;
+                    const canMoveDown = slotIndex < outlineSlots.length - 1;
+                    return <SortableHandleRow key={`section-${section.id}`} id={outlineSlotId(slot)}>
+                      {(drag) => (
+                        <Box data-qa={`admin-section-${section.id}`} sx={{ mt: 1, mb: .35 }}>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: .5, py: .5, borderRadius: 2, bgcolor: 'rgba(169,107,120,.08)' }}>
+                            <Stack direction="row" alignItems="center" spacing={.25} sx={{ minWidth: 0, flex: 1 }}>
+                              <IconButton
+                                size="small"
+                                aria-label="Trascina sezione"
+                                {...drag.attributes}
+                                {...drag.listeners}
+                                sx={{ cursor: 'grab', touchAction: 'none', '&:active': { cursor: 'grabbing' } }}
+                              >
+                                <DragIndicatorRoundedIcon fontSize="small" />
+                              </IconButton>
+                              <Typography sx={{ fontWeight: 700, fontSize: '.78rem', letterSpacing: '.12em', textTransform: 'uppercase', color: 'primary.main' }} noWrap>{section.title}</Typography>
+                            </Stack>
+                            <Stack direction="row" onPointerDown={(event) => event.stopPropagation()}>
+                              <IconButton data-qa={`move-section-up-${section.id}`} size="small" aria-label="Sposta sezione su" disabled={!canMoveUp} onClick={() => void moveSection(section.id, -1)}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton>
+                              <IconButton data-qa={`move-section-down-${section.id}`} size="small" aria-label="Sposta sezione giù" disabled={!canMoveDown} onClick={() => void moveSection(section.id, 1)}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton>
+                              <IconButton data-qa={`create-chapter-in-${section.id}`} size="small" aria-label="Nuovo capitolo in sezione" onClick={() => createChapter.mutate(section.id)}><AddRoundedIcon fontSize="small" /></IconButton>
+                              <IconButton data-qa={`edit-section-${section.id}`} size="small" aria-label="Modifica sezione" onClick={() => setEditingSection(section)}><EditRoundedIcon fontSize="small" /></IconButton>
+                              <IconButton data-qa={`delete-section-${section.id}`} size="small" aria-label="Cancella sezione" onClick={() => setDeleteTarget({ type: 'section', id: section.id, label: section.title })}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
+                            </Stack>
+                          </Stack>
+                          {section.subtitle && <Typography variant="caption" color="text.secondary" sx={{ px: 1, display: 'block' }} noWrap>{section.subtitle}</Typography>}
+                          {slot.chapters.map((chapter, chapterIndex) => (
+                            <ListItemButton
+                              key={chapter.id}
+                              selected={chapter.id === selectedChapter}
+                              onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }}
+                              sx={{ borderRadius: 2, mb: .5, ml: 1.25, pl: 1.5, borderLeft: '2px solid rgba(169,107,120,.28)' }}
+                            >
+                              <Stack width="100%" spacing={.35}>
+                                <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                                  <Typography fontWeight={700}>{chapter.title}</Typography>
+                                  <Stack direction="row">
+                                    <IconButton size="small" aria-label="Sposta capitolo su" disabled={chapterIndex === 0} onClick={(event) => { event.stopPropagation(); void moveNestedChapter(section.id, chapter.id, -1); }}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton>
+                                    <IconButton size="small" aria-label="Sposta capitolo giù" disabled={chapterIndex >= slot.chapters.length - 1} onClick={(event) => { event.stopPropagation(); void moveNestedChapter(section.id, chapter.id, 1); }}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton>
+                                    <IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton>
+                                    <IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
+                                  </Stack>
+                                </Stack>
+                                {chapter.subtitle && <Typography variant="caption" color="text.secondary" noWrap>{chapter.subtitle}</Typography>}
+                              </Stack>
+                            </ListItemButton>
+                          ))}
+                        </Box>
+                      )}
+                    </SortableHandleRow>;
+                  }
+                  const { chapter } = slot;
+                  return <SortableRow key={chapter.id} id={outlineSlotId(slot)}>
+                    <ListItemButton
+                      selected={chapter.id === selectedChapter}
+                      onClick={() => { setSelectedChapter(chapter.id); setSelectedScene(undefined); }}
+                      sx={{ borderRadius: 2, mb: .5 }}
+                    >
+                      <Stack width="100%" spacing={.35}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                          <Typography fontWeight={700}>{chapter.title}</Typography>
+                          <Stack direction="row" onPointerDown={(event) => event.stopPropagation()}>
+                            <IconButton data-qa={`edit-chapter-${chapter.id}`} size="small" aria-label="Modifica capitolo" onClick={(event) => { event.stopPropagation(); setEditingChapter(chapter); }}><EditRoundedIcon fontSize="small" /></IconButton>
+                            <IconButton data-qa={`delete-chapter-${chapter.id}`} size="small" aria-label="Cancella capitolo" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'chapter', id: chapter.id, label: chapter.title }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
+                          </Stack>
+                        </Stack>
+                        {chapter.subtitle && <Typography variant="caption" color="text.secondary" noWrap>{chapter.subtitle}</Typography>}
+                      </Stack>
+                    </ListItemButton>
+                  </SortableRow>;
+                })}
+                {emptySections.map((section) => {
+                  const emptyIndex = emptySectionOrder.indexOf(section.id);
+                  const canMoveUp = emptyIndex > 0;
+                  const canMoveDown = emptyIndex >= 0 && emptyIndex < emptySectionOrder.length - 1;
+                  return <Box key={`empty-section-${section.id}`} data-qa={`admin-section-${section.id}`} sx={{ mt: 1, mb: .35 }}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1, py: .5, borderRadius: 2, bgcolor: 'rgba(169,107,120,.08)' }}>
+                      <Typography sx={{ fontWeight: 700, fontSize: '.78rem', letterSpacing: '.12em', textTransform: 'uppercase', color: 'primary.main' }}>{section.title}</Typography>
+                      <Stack direction="row">
+                        <IconButton data-qa={`move-section-up-${section.id}`} size="small" aria-label="Sposta sezione su" disabled={!canMoveUp} onClick={() => void moveSection(section.id, -1)}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton>
+                        <IconButton data-qa={`move-section-down-${section.id}`} size="small" aria-label="Sposta sezione giù" disabled={!canMoveDown} onClick={() => void moveSection(section.id, 1)}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton>
+                        <IconButton data-qa={`create-chapter-in-${section.id}`} size="small" aria-label="Nuovo capitolo in sezione" onClick={() => createChapter.mutate(section.id)}><AddRoundedIcon fontSize="small" /></IconButton>
+                        <IconButton data-qa={`edit-section-${section.id}`} size="small" aria-label="Modifica sezione" onClick={() => setEditingSection(section)}><EditRoundedIcon fontSize="small" /></IconButton>
+                        <IconButton data-qa={`delete-section-${section.id}`} size="small" aria-label="Cancella sezione" onClick={() => setDeleteTarget({ type: 'section', id: section.id, label: section.title })}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton>
+                      </Stack>
+                    </Stack>
+                    {section.subtitle && <Typography variant="caption" color="text.secondary" sx={{ px: 1, display: 'block' }} noWrap>{section.subtitle}</Typography>}
+                  </Box>;
+                })}
+              </List>
+            </SortableContext>
+          </DndContext>
+        </Box>
+      </Paper>
       <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
       <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
     </Box>
@@ -332,26 +651,79 @@ export function AdminPage() {
       onMediaAdded={onMediaAdded}
       onError={fail}
     />
-    <ChapterSettings chapter={editingChapter} onClose={() => setEditingChapter(undefined)} onSaved={(chapter) => updateCache((value) => ({ ...value, chapters: value.chapters.map((item) => item.id === chapter.id ? chapter : item), hasUnpublishedChanges: true }))} onError={fail} />
-    <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)}><DialogTitle>Cancellare {deleteTarget?.label}?</DialogTitle><DialogContent><Typography>La modifica resta privata finché non pubblichi una nuova versione. Gli snapshot già pubblicati non vengono alterati.</Typography></DialogContent><DialogActions><Button onClick={() => setDeleteTarget(null)}>Annulla</Button><Button data-qa="confirm-delete" color="error" variant="contained" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget)}>Cancella</Button></DialogActions></Dialog>
+    <ChapterSettings
+      chapter={editingChapter}
+      sections={data.sections ?? []}
+      onClose={() => setEditingChapter(undefined)}
+      onSaved={(chapter) => updateCache((value) => ({ ...value, chapters: value.chapters.map((item) => item.id === chapter.id ? chapter : item), hasUnpublishedChanges: true }))}
+      onError={fail}
+    />
+    <SectionSettings
+      section={editingSection}
+      onClose={() => setEditingSection(undefined)}
+      onSaved={(section) => updateCache((value) => ({
+        ...value,
+        sections: (value.sections ?? []).map((item) => item.id === section.id ? section : item),
+        hasUnpublishedChanges: true
+      }))}
+      onError={fail}
+    />
+    <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)}>
+      <DialogTitle>Cancellare {deleteTarget?.label}?</DialogTitle>
+      <DialogContent>
+        <Typography>
+          {deleteTarget?.type === 'section'
+            ? 'I capitoli della sezione restano nella bozza (fuori sezione). Gli snapshot già pubblicati non vengono alterati.'
+            : 'La modifica resta privata finché non pubblichi una nuova versione. Gli snapshot già pubblicati non vengono alterati.'}
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setDeleteTarget(null)}>Annulla</Button>
+        <Button data-qa="confirm-delete" color="error" variant="contained" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget)}>Cancella</Button>
+      </DialogActions>
+    </Dialog>
   </Box>;
 }
 
-function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Chapter; onClose: () => void; onSaved: (chapter: Chapter) => void; onError: (error: unknown) => void }) {
-  const [draft, setDraft] = useState(chapter);
-  useEffect(() => setDraft(chapter), [chapter]);
-  const travelEnabled = Boolean(draft?.travel);
-  const travelYear = draft?.travel?.year ?? new Date().getFullYear();
-  const travelPlace = draft?.travel?.place ?? '';
+function SectionSettings({ section, onClose, onSaved, onError }: { section?: Section; onClose: () => void; onSaved: (section: Section) => void; onError: (error: unknown) => void }) {
+  const [draft, setDraft] = useState(section);
+  useEffect(() => setDraft(section), [section]);
   const save = async () => {
     if (!draft) return;
-    const travel = draft.travel
-      ? { year: draft.travel.year, place: draft.travel.place?.trim() || null }
-      : null;
+    try {
+      onSaved(await api<Section>(`/admin/sections/${draft.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle })
+      }));
+      onClose();
+    } catch (error) {
+      onError(error);
+    }
+  };
+  return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm">
+    <DialogTitle>Modifica sezione</DialogTitle>
+    <DialogContent>
+      <Stack spacing={2} sx={{ pt: 1 }}>
+        <TextField data-qa="section-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} helperText="Es. 2026 oppure 2024-2025." />
+        <TextField data-qa="section-subtitle" label="Nota (opzionale)" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 400 } }} />
+      </Stack>
+    </DialogContent>
+    <DialogActions>
+      <Button onClick={onClose}>Annulla</Button>
+      <Button data-qa="save-section" variant="contained" onClick={save}>Salva sezione</Button>
+    </DialogActions>
+  </Dialog>;
+}
+
+function ChapterSettings({ chapter, sections, onClose, onSaved, onError }: { chapter?: Chapter; sections: Section[]; onClose: () => void; onSaved: (chapter: Chapter) => void; onError: (error: unknown) => void }) {
+  const [draft, setDraft] = useState(chapter);
+  useEffect(() => setDraft(chapter), [chapter]);
+  const save = async () => {
+    if (!draft) return;
     try {
       onSaved(await api<Chapter>(`/admin/chapters/${draft.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle, travel })
+        body: JSON.stringify({ title: draft.title, subtitle: draft.subtitle, sectionId: draft.sectionId ?? null })
       }));
       onClose();
     } catch (error) {
@@ -361,39 +733,19 @@ function ChapterSettings({ chapter, onClose, onSaved, onError }: { chapter?: Cha
   return <Dialog open={Boolean(draft)} onClose={onClose} fullWidth maxWidth="sm"><DialogTitle>Modifica capitolo</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
     <TextField data-qa="chapter-title" label="Titolo" value={draft?.title ?? ''} onChange={(event) => draft && setDraft({ ...draft, title: event.target.value })} />
     <TextField data-qa="chapter-subtitle" label="Testo di apertura" value={draft?.subtitle ?? ''} onChange={(event) => draft && setDraft({ ...draft, subtitle: event.target.value })} multiline minRows={4} helperText="Compare nella pagina di apertura. Senza scene non viene numerato come capitolo (ideale per l’introduzione)." slotProps={{ htmlInput: { maxLength: 400 } }} />
-    <FormControlLabel
-      control={<Switch data-qa="chapter-travel-toggle" checked={travelEnabled} onChange={(_, checked) => draft && setDraft({
-        ...draft,
-        travel: checked ? { year: travelYear, place: travelPlace.trim() || null } : null
-      })} />}
-      label="Sezione viaggi"
-    />
-    {travelEnabled && <>
-      <TextField
-        data-qa="chapter-travel-year"
-        label="Anno"
-        type="number"
-        value={travelYear}
-        onChange={(event) => draft && setDraft({
-          ...draft,
-          travel: { year: Number(event.target.value) || travelYear, place: draft.travel?.place ?? null }
-        })}
-        slotProps={{ htmlInput: { min: 1900, max: 2100 } }}
-        helperText="Ordina i capitoli in lista per anno e luogo: l’ordine di lettura segue la lista."
-      />
-      <TextField
-        data-qa="chapter-travel-place"
-        label="Luogo"
-        value={travelPlace}
-        onChange={(event) => draft && setDraft({
-          ...draft,
-          travel: { year: draft.travel?.year ?? travelYear, place: event.target.value || null }
-        })}
-        helperText="Lascia vuoto per l’apertura dell’anno; inserisci un luogo per il sotto-capitolo."
-        slotProps={{ htmlInput: { maxLength: 80 } }}
-      />
-    </>
-    }
+    <FormControl fullWidth>
+      <InputLabel id="chapter-section-label">Sezione</InputLabel>
+      <Select
+        data-qa="chapter-section"
+        labelId="chapter-section-label"
+        label="Sezione"
+        value={draft?.sectionId ?? ''}
+        onChange={(event) => draft && setDraft({ ...draft, sectionId: event.target.value ? String(event.target.value) : null })}
+      >
+        <MenuItem value="">Nessuna (top-level)</MenuItem>
+        {sections.map((section) => <MenuItem key={section.id} value={section.id}>{section.title}</MenuItem>)}
+      </Select>
+    </FormControl>
   </Stack></DialogContent><DialogActions><Button onClick={onClose}>Annulla</Button><Button data-qa="save-chapter" variant="contained" onClick={save}>Salva capitolo</Button></DialogActions></Dialog>;
 }
 

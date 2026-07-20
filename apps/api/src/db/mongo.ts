@@ -11,7 +11,9 @@ export async function connectMongo() {
   db = client.db(env.MONGODB_DB_NAME);
   await Promise.all([
     db.collection('stories').createIndex({ slug: 1 }, { unique: true }),
+    db.collection('sections').createIndex({ storyId: 1, order: 1 }),
     db.collection('chapters').createIndex({ storyId: 1, order: 1 }),
+    db.collection('chapters').createIndex({ storyId: 1, sectionId: 1 }),
     db.collection('scenes').createIndex({ chapterId: 1, order: 1 }),
     db.collection('media_assets').createIndex({ storyId: 1 }),
     db.collection('media_assets').createIndex({ storyId: 1, sceneId: 1 }),

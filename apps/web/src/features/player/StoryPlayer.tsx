@@ -20,51 +20,34 @@ type BookPage =
 type IndexEntry =
   | { kind: 'chapter'; chapter: ChapterGroup; chapterIndex: number }
   | {
-      kind: 'year';
-      year: number;
-      yearChapter?: ChapterGroup;
-      yearChapterIndex?: number;
-      places: Array<{ chapter: ChapterGroup; chapterIndex: number }>;
+      kind: 'section';
+      section: { id: string; title: string; subtitle: string };
+      chapters: Array<{ chapter: ChapterGroup; chapterIndex: number }>;
     };
 type PlayerImage = { mediaId: string; alt: string; focalPoint: { x: number; y: number } };
 
-function buildIndexEntries(groups: ChapterGroup[]): IndexEntry[] {
+function buildIndexEntries(
+  groups: ChapterGroup[],
+  sections: PlaybackStory['sections'] = []
+): IndexEntry[] {
+  const sectionById = new Map(sections.map((section) => [section.id, section]));
   const entries: IndexEntry[] = [];
   let index = 0;
   while (index < groups.length) {
     const chapter = groups[index];
-    if (!chapter.travel) {
+    const sectionId = chapter.sectionId ?? null;
+    if (!sectionId || !sectionById.has(sectionId)) {
       entries.push({ kind: 'chapter', chapter, chapterIndex: index });
       index += 1;
       continue;
     }
-    const travelBlock: Array<{ chapter: ChapterGroup; chapterIndex: number }> = [];
-    while (index < groups.length && groups[index].travel) {
-      travelBlock.push({ chapter: groups[index], chapterIndex: index });
+    const section = sectionById.get(sectionId)!;
+    const nested: Array<{ chapter: ChapterGroup; chapterIndex: number }> = [];
+    while (index < groups.length && (groups[index].sectionId ?? null) === sectionId) {
+      nested.push({ chapter: groups[index], chapterIndex: index });
       index += 1;
     }
-    const yearOrder: number[] = [];
-    const byYear = new Map<number, Array<{ chapter: ChapterGroup; chapterIndex: number }>>();
-    for (const item of travelBlock) {
-      const year = item.chapter.travel!.year;
-      if (!byYear.has(year)) {
-        yearOrder.push(year);
-        byYear.set(year, []);
-      }
-      byYear.get(year)!.push(item);
-    }
-    for (const year of yearOrder) {
-      const items = byYear.get(year)!;
-      const yearOpener = items.find((item) => item.chapter.travel?.place == null);
-      const places = items.filter((item) => item.chapter.travel?.place != null);
-      entries.push({
-        kind: 'year',
-        year,
-        yearChapter: yearOpener?.chapter,
-        yearChapterIndex: yearOpener?.chapterIndex,
-        places
-      });
-    }
+    entries.push({ kind: 'section', section, chapters: nested });
   }
   return entries;
 }
@@ -78,6 +61,29 @@ const bookPaper = '#FFF8F4';
 const bookRose = '#A96B78';
 const playerText = '#FFF8F4';
 const mobileImageQuery = '(max-width: 767.98px)';
+const indexNumberSx = {
+  flex: '0 0 2.25rem',
+  width: '2.25rem',
+  mr: 1.25,
+  color: bookRose,
+  fontWeight: 700,
+  fontVariantNumeric: 'tabular-nums',
+  letterSpacing: '.02em',
+  lineHeight: 1.25
+} as const;
+const indexRowSx = {
+  borderRadius: 2,
+  mb: .35,
+  py: 1.2,
+  minHeight: 48,
+  alignItems: 'center',
+  '&.Mui-selected': { backgroundColor: 'rgba(169,107,120,.12)' },
+  '&.Mui-selected:hover': { backgroundColor: 'rgba(169,107,120,.16)' }
+} as const;
+
+function IndexChapterNumber({ value }: { value: number | null }) {
+  return <Typography component="span" aria-hidden={value == null} sx={indexNumberSx}>{value != null ? String(value).padStart(2, '0') : '\u00A0'}</Typography>;
+}
 
 function usePlayerImageVariant() {
   const [variant, setVariant] = useState<'medium' | 'large'>(() =>
@@ -276,7 +282,7 @@ function CollageCell({
   const objectPosition = imageObjectPosition(image);
   const useContain = !dense && isPortrait;
   // Dense cells are small: scale more on hover so contain still reads clearly.
-  const hoverScale = dense ? 1.42 : 1.28;
+  const hoverScale = dense ? 1.72 : 1.52;
   const revealSx = {
     transform: `scale(${hoverScale})`,
     zIndex: 3,
@@ -901,9 +907,9 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
     const entries = playback.scenes.map((scene, sceneIndex) => ({ scene, sceneIndex }));
     const known = playback.chapters.map((chapter) => ({ ...chapter, scenes: entries.filter((entry) => entry.scene.chapterId === chapter.id) }));
     const orphans = entries.filter((entry) => !playback.chapters.some((chapter) => chapter.id === entry.scene.chapterId));
-    return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', travel: null, order: known.length, scenes: orphans }] : known;
+    return orphans.length ? [...known, { id: 'other-memories', title: 'Ricordi', subtitle: '', sectionId: null, order: known.length, scenes: orphans }] : known;
   }, [playback.chapters, playback.scenes]);
-  const indexEntries = useMemo(() => buildIndexEntries(groups), [groups]);
+  const indexEntries = useMemo(() => buildIndexEntries(groups, playback.sections ?? []), [groups, playback.sections]);
   const pages = useMemo<BookPage[]>(() => {
     const content = groups.flatMap((chapter, chapterIndex) => [{ kind: 'chapter' as const, chapter, chapterIndex }, ...chapter.scenes.map(({ scene, sceneIndex }) => ({ kind: 'scene' as const, chapter, chapterIndex, scene, sceneIndex }))]);
     return content.length ? [...content, { kind: 'closing' as const }] : content;
@@ -1098,32 +1104,36 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
       <Box data-qa="book-index">
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1.5, pt: 1 }}><Typography component="h2" sx={{ fontFamily: 'Cormorant Garamond, serif', fontSize: '2.7rem', fontWeight: 600 }}>Indice</Typography><IconButton data-qa="book-index-close" aria-label="Chiudi l’indice" onClick={() => setIndexOpen(false)}><CloseRoundedIcon /></IconButton></Stack>
       <Typography sx={{ px: 1.5, pb: 2, color: '#6E5A62' }}>Tutti i capitoli del tuo regalo.</Typography>
-      <List data-qa="book-index-list">{indexEntries.map((entry) => {
+      <List data-qa="book-index-list" sx={{ pt: 0 }}>{indexEntries.map((entry) => {
         if (entry.kind === 'chapter') {
           const chapterNumber = chapterDisplayNumber(groups, entry.chapter.id);
-          return <ListItemButton key={entry.chapter.id} data-qa="book-index-chapter" selected={!isClosing && entry.chapterIndex === currentChapterIndex} onClick={() => goToChapter(entry.chapter.id)} sx={{ borderRadius: 2, mb: .5, py: 1.35, minHeight: 52 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={entry.chapter.title} slotProps={{ primary: { fontWeight: 700 } }} /></ListItemButton>;
+          return <ListItemButton key={entry.chapter.id} data-qa="book-index-chapter" selected={!isClosing && entry.chapterIndex === currentChapterIndex} onClick={() => goToChapter(entry.chapter.id)} sx={indexRowSx}><IndexChapterNumber value={chapterNumber} /><ListItemText primary={entry.chapter.title} slotProps={{ primary: { fontWeight: 700, fontSize: '1rem' } }} /></ListItemButton>;
         }
-        const yearSelected = !isClosing && (
-          entry.yearChapterIndex === currentChapterIndex
-          || entry.places.some((place) => place.chapterIndex === currentChapterIndex)
-        );
-        const yearTargetId = entry.yearChapter?.id ?? entry.places[0]?.chapter.id;
-        return <Box key={`year-${entry.year}-${entry.yearChapter?.id ?? entry.places[0]?.chapter.id ?? 'empty'}`} sx={{ mb: .75 }}>
+        const firstChapter = entry.chapters[0];
+        const onSection = !isClosing && entry.chapters.some((item) => item.chapterIndex === currentChapterIndex);
+        return <Box key={`section-${entry.section.id}`} sx={{ mt: 1.25, mb: .5 }}>
           <ListItemButton
-            data-qa="book-index-year"
-            selected={yearSelected && entry.yearChapterIndex === currentChapterIndex}
-            disabled={!yearTargetId}
-            onClick={() => yearTargetId && goToChapter(yearTargetId)}
-            sx={{ borderRadius: 2, mb: .25, py: 1.4, minHeight: 54, background: yearSelected ? 'rgba(169,107,120,.1)' : 'transparent' }}
+            data-qa="book-index-section"
+            selected={onSection && firstChapter?.chapterIndex === currentChapterIndex}
+            disabled={!firstChapter}
+            onClick={() => firstChapter && goToChapter(firstChapter.chapter.id)}
+            sx={{
+              ...indexRowSx,
+              mb: entry.chapters.length ? .15 : .35,
+              py: .9,
+              minHeight: 40
+            }}
           >
-            <Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700, letterSpacing: '.04em' }}>{entry.year}</Typography>
-            <ListItemText primary={entry.yearChapter?.title ?? String(entry.year)} slotProps={{ primary: { fontWeight: 700, fontFamily: 'Cormorant Garamond, serif', fontSize: '1.35rem' } }} />
+            <Typography sx={{ color: bookRose, fontWeight: 700, fontSize: '.78rem', letterSpacing: '.16em', textTransform: 'uppercase' }}>{entry.section.title}</Typography>
           </ListItemButton>
-          {entry.places.map((place) => {
-            const chapterNumber = chapterDisplayNumber(groups, place.chapter.id);
-            const placeLabel = place.chapter.travel?.place ?? place.chapter.title;
-            return <ListItemButton key={place.chapter.id} data-qa="book-index-place" selected={!isClosing && place.chapterIndex === currentChapterIndex} onClick={() => goToChapter(place.chapter.id)} sx={{ borderRadius: 2, mb: .25, ml: 2, py: 1.25, minHeight: 48 }}><Typography sx={{ mr: 1.5, minWidth: '1.6em', color: bookRose, fontWeight: 700 }}>{chapterNumber != null ? String(chapterNumber).padStart(2, '0') : ''}</Typography><ListItemText primary={placeLabel} slotProps={{ primary: { fontWeight: 600 } }} /></ListItemButton>;
-          })}
+          {entry.chapters.length > 0 && (
+            <Box sx={{ ml: 1.25, pl: 1.25, borderLeft: '2px solid rgba(169,107,120,.28)' }}>
+              {entry.chapters.map((item) => {
+                const chapterNumber = chapterDisplayNumber(groups, item.chapter.id);
+                return <ListItemButton key={item.chapter.id} data-qa="book-index-chapter" selected={!isClosing && item.chapterIndex === currentChapterIndex} onClick={() => goToChapter(item.chapter.id)} sx={{ ...indexRowSx, mb: .2, py: 1.05, minHeight: 44 }}><IndexChapterNumber value={chapterNumber} /><ListItemText primary={item.chapter.title} slotProps={{ primary: { fontWeight: 700, fontSize: '1rem' } }} /></ListItemButton>;
+              })}
+            </Box>
+          )}
         </Box>;
       })}</List>
       </Box>

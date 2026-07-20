@@ -1,16 +1,31 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { createChapterSchema, createSceneSchema, DEFAULT_COLLAGE_FORMAT, playbackStorySchema, reorderSchema, updateChapterSchema, updatePinSchema, updateSceneSchema, updateStorySchema, validatePublication, type PlaybackStory, type PublishIssue } from '@capitolo30/shared';
+import {
+  createChapterSchema,
+  createSceneSchema,
+  createSectionSchema,
+  DEFAULT_COLLAGE_FORMAT,
+  playbackStorySchema,
+  reorderSchema,
+  updateChapterSchema,
+  updatePinSchema,
+  updateSceneSchema,
+  updateSectionSchema,
+  updateStorySchema,
+  validatePublication,
+  type PlaybackStory,
+  type PublishIssue
+} from '@capitolo30/shared';
 import { getDb } from '../db/mongo.js';
-import type { DbChapter, DbMedia, DbPublication, DbScene, DbStory } from '../db/models.js';
-import { toChapter, toMedia, toScene, toStory } from '../services/serializers.js';
+import type { DbChapter, DbMedia, DbPublication, DbScene, DbSection, DbStory } from '../db/models.js';
+import { toChapter, toMedia, toScene, toSection, toStory } from '../services/serializers.js';
 import { createImageVariants, isVideoMime, removeMediaFiles, storeVideoAsset } from '../services/media.js';
 
 const now = () => new Date();
 const failure = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode });
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-/** Hash del contenuto: ignora version/publishedAt e normalizza lo snapshot (es. travel assente → null). */
+/** Hash del contenuto: ignora version/publishedAt e normalizza lo snapshot (es. sections assenti → []). */
 const contentDigest = (playback: PlaybackStory) => {
   const normalized = playbackStorySchema.parse(playback);
   return digest({ ...normalized, version: 0, publishedAt: null });
@@ -24,6 +39,12 @@ async function findStory(id: string) {
   const story = await getDb().collection<DbStory>('stories').findOne({ _id: id });
   if (!story) throw failure('STORY_NOT_FOUND', 404);
   return story;
+}
+
+async function findSection(id: string) {
+  const section = await getDb().collection<DbSection>('sections').findOne({ _id: id });
+  if (!section) throw failure('SECTION_NOT_FOUND', 404);
+  return section;
 }
 
 async function findChapter(id: string) {
@@ -47,18 +68,176 @@ async function normalizeChapterOrder(storyId: string) {
   if (chapters.length) await getDb().collection<DbChapter>('chapters').bulkWrite(chapters.map((chapter, order) => ({ updateOne: { filter: { _id: chapter._id }, update: { $set: { order, updatedAt: now() } } } })));
 }
 
+async function normalizeSectionOrder(storyId: string) {
+  const sections = await getDb().collection<DbSection>('sections').find({ storyId }).sort({ order: 1 }).toArray();
+  if (sections.length) await getDb().collection<DbSection>('sections').bulkWrite(sections.map((section, order) => ({ updateOne: { filter: { _id: section._id }, update: { $set: { order, updatedAt: now() } } } })));
+}
+
+/** Move chapter blocks so reading order follows the given section id list. */
+async function reorderChapterBlocksForSections(storyId: string, sectionIds: string[]) {
+  const chapters = await getDb().collection<DbChapter>('chapters').find({ storyId }).sort({ order: 1 }).toArray();
+  if (!chapters.length) return;
+  type Slot = { kind: 'chapter'; chapter: DbChapter } | { kind: 'section'; sectionId: string; chapters: DbChapter[] };
+  const slots: Slot[] = [];
+  const placed = new Set<string>();
+  for (const chapter of chapters) {
+    if (!chapter.sectionId) {
+      slots.push({ kind: 'chapter', chapter });
+      continue;
+    }
+    if (placed.has(chapter.sectionId)) continue;
+    placed.add(chapter.sectionId);
+    slots.push({
+      kind: 'section',
+      sectionId: chapter.sectionId,
+      chapters: chapters.filter((item) => item.sectionId === chapter.sectionId)
+    });
+  }
+  const usedOrder = sectionIds.filter((id) => placed.has(id));
+  if (usedOrder.length < 2) return;
+  let cursor = 0;
+  const reordered = slots.map((slot) => {
+    if (slot.kind === 'chapter') return slot;
+    const sectionId = usedOrder[cursor++] ?? slot.sectionId;
+    return {
+      kind: 'section' as const,
+      sectionId,
+      chapters: chapters.filter((item) => item.sectionId === sectionId)
+    };
+  });
+  const flat = reordered.flatMap((slot) => slot.kind === 'chapter' ? [slot.chapter] : slot.chapters);
+  await getDb().collection<DbChapter>('chapters').bulkWrite(flat.map((chapter, order) => ({
+    updateOne: { filter: { _id: chapter._id }, update: { $set: { order, updatedAt: now() } } }
+  })));
+}
+
 async function normalizeSceneOrder(chapterId: string) {
   const scenes = await getDb().collection<DbScene>('scenes').find({ chapterId }).sort({ order: 1 }).toArray();
   if (scenes.length) await getDb().collection<DbScene>('scenes').bulkWrite(scenes.map((scene, order) => ({ updateOne: { filter: { _id: scene._id }, update: { $set: { order, updatedAt: now() } } } })));
 }
 
+async function assertSectionInStory(sectionId: string | null | undefined, storyId: string) {
+  if (sectionId == null) return null;
+  const section = await getDb().collection<DbSection>('sections').findOne({ _id: sectionId, storyId });
+  if (!section) throw failure('SECTION_NOT_FOUND', 404);
+  return section;
+}
+
+/**
+ * One-shot draft migration: travel:{year,place} → sections + sectionId.
+ * Never deletes chapters that have scenes; never touches scenes or media.
+ */
+async function backfillTravelToSections(storyId: string) {
+  const chapters = await getDb().collection<DbChapter>('chapters').find({ storyId }).sort({ order: 1 }).toArray();
+  const withTravel = chapters.filter((chapter) => chapter.travel != null);
+  if (!withTravel.length) {
+    // Still ensure sectionId is set for chapters that lack it.
+    const missingSectionId = chapters.filter((chapter) => chapter.sectionId === undefined);
+    if (missingSectionId.length) {
+      await getDb().collection<DbChapter>('chapters').bulkWrite(
+        missingSectionId.map((chapter) => ({
+          updateOne: { filter: { _id: chapter._id }, update: { $set: { sectionId: null }, $unset: { travel: '' } } }
+        }))
+      );
+    }
+    return;
+  }
+
+  const existingSections = await getDb().collection<DbSection>('sections').find({ storyId }).sort({ order: 1 }).toArray();
+  const sectionByTitle = new Map(existingSections.map((section) => [section.title, section]));
+  let nextSectionOrder = existingSections.length;
+  const chapterIds = chapters.map((chapter) => chapter._id);
+  const sceneCounts = chapterIds.length
+    ? await getDb().collection<DbScene>('scenes').aggregate<{ _id: string; count: number }>([
+      { $match: { chapterId: { $in: chapterIds } } },
+      { $group: { _id: '$chapterId', count: { $sum: 1 } } }
+    ]).toArray()
+    : [];
+  const scenesByChapter = new Map(sceneCounts.map((row) => [row._id, row.count]));
+
+  const years = [...new Set(withTravel.map((chapter) => chapter.travel!.year))];
+  years.sort((a, b) => {
+    const aOrder = withTravel.find((chapter) => chapter.travel!.year === a)?.order ?? 0;
+    const bOrder = withTravel.find((chapter) => chapter.travel!.year === b)?.order ?? 0;
+    return aOrder - bOrder;
+  });
+
+  for (const year of years) {
+    const title = String(year);
+    if (sectionByTitle.has(title)) continue;
+    const yearChapters = withTravel.filter((chapter) => chapter.travel!.year === year);
+    const opener = yearChapters.find((chapter) => chapter.travel?.place == null);
+    const section: DbSection = {
+      _id: randomUUID(),
+      storyId,
+      title,
+      subtitle: opener && (scenesByChapter.get(opener._id) ?? 0) === 0 ? (opener.subtitle ?? '') : '',
+      order: nextSectionOrder++,
+      createdAt: now(),
+      updatedAt: now()
+    };
+    await getDb().collection<DbSection>('sections').insertOne(section);
+    sectionByTitle.set(title, section);
+  }
+
+  const emptyOpenersToDelete: string[] = [];
+  for (const chapter of chapters) {
+    if (chapter.travel == null) {
+      if (chapter.sectionId === undefined) {
+        await getDb().collection<DbChapter>('chapters').updateOne(
+          { _id: chapter._id },
+          { $set: { sectionId: null }, $unset: { travel: '' } }
+        );
+      } else if (chapter.travel !== undefined) {
+        await getDb().collection<DbChapter>('chapters').updateOne({ _id: chapter._id }, { $unset: { travel: '' } });
+      }
+      continue;
+    }
+
+    const yearTitle = String(chapter.travel.year);
+    const section = sectionByTitle.get(yearTitle)!;
+    const sceneCount = scenesByChapter.get(chapter._id) ?? 0;
+    const isEmptyOpener = chapter.travel.place == null && sceneCount === 0;
+
+    if (isEmptyOpener) {
+      emptyOpenersToDelete.push(chapter._id);
+      continue;
+    }
+
+    const nextTitle = chapter.travel.place && (chapter.title === yearTitle || chapter.title === String(chapter.travel.year))
+      ? chapter.travel.place
+      : chapter.title;
+
+    await getDb().collection<DbChapter>('chapters').updateOne(
+      { _id: chapter._id },
+      {
+        $set: {
+          sectionId: section._id,
+          title: nextTitle,
+          updatedAt: now()
+        },
+        $unset: { travel: '' }
+      }
+    );
+  }
+
+  if (emptyOpenersToDelete.length) {
+    await getDb().collection<DbChapter>('chapters').deleteMany({ _id: { $in: emptyOpenersToDelete } });
+    await normalizeChapterOrder(storyId);
+  }
+
+  await touchStory(storyId);
+}
+
 async function composePublication(story: DbStory) {
-  const [allChapters, allScenes, media] = await Promise.all([
+  const [allSections, allChapters, allScenes, media] = await Promise.all([
+    getDb().collection<DbSection>('sections').find({ storyId: story._id }).sort({ order: 1 }).toArray(),
     getDb().collection<DbChapter>('chapters').find({ storyId: story._id }).sort({ order: 1 }).toArray(),
     getDb().collection<DbScene>('scenes').aggregate<DbScene>([{ $lookup: { from: 'chapters', localField: 'chapterId', foreignField: '_id', as: 'chapter' } }, { $match: { 'chapter.storyId': story._id } }, { $sort: { order: 1 } }]).toArray(),
     getDb().collection<DbMedia>('media_assets').find({ storyId: story._id, deletedAt: null }).toArray()
   ]);
   const visibleScenes = allScenes.filter((scene) => !scene.isHidden).map(toScene);
+  const sections = allSections.map(toSection);
   const chapters = allChapters.map(toChapter);
   const issues: PublishIssue[] = validatePublication(visibleScenes, chapters.length);
   const coverMediaId = story.coverImage?.mediaId;
@@ -86,6 +265,7 @@ async function composePublication(story: DbStory) {
       defaultSceneDurationMs: story.defaultSceneDurationMs
     },
     publishedAt: story.publishedAt?.toISOString() ?? null,
+    sections,
     chapters,
     scenes: visibleScenes
   });
@@ -112,7 +292,9 @@ async function backfillMediaSceneIds(scenes: DbScene[], media: DbMedia[]) {
 }
 
 async function editorPayload(story: DbStory) {
-  const [chapters, scenes, media, latest] = await Promise.all([
+  await backfillTravelToSections(story._id);
+  const [sections, chapters, scenes, media, latest] = await Promise.all([
+    getDb().collection<DbSection>('sections').find({ storyId: story._id }).sort({ order: 1 }).toArray(),
     getDb().collection<DbChapter>('chapters').find({ storyId: story._id }).sort({ order: 1 }).toArray(),
     getDb().collection<DbScene>('scenes').aggregate<DbScene>([{ $lookup: { from: 'chapters', localField: 'chapterId', foreignField: '_id', as: 'chapter' } }, { $match: { 'chapter.storyId': story._id } }, { $sort: { order: 1 } }]).toArray(),
     getDb().collection<DbMedia>('media_assets').find({ storyId: story._id, deletedAt: null }).sort({ createdAt: -1 }).toArray(),
@@ -122,7 +304,11 @@ async function editorPayload(story: DbStory) {
   const draft = await composePublication(story);
   const previousHash = latest ? contentDigest(latest.playback as PlaybackStory) : null;
   return {
-    story: toStory(story), chapters: chapters.map(toChapter), scenes: scenes.map(toScene), media: scopedMedia.map(toMedia),
+    story: toStory(story),
+    sections: sections.map(toSection),
+    chapters: chapters.map(toChapter),
+    scenes: scenes.map(toScene),
+    media: scopedMedia.map(toMedia),
     publication: latest ? { version: latest.version, publishedAt: latest.createdAt.toISOString() } : null,
     hasUnpublishedChanges: !latest || previousHash !== draft.contentHash,
     issues: draft.issues
@@ -155,11 +341,70 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     return { updated: true };
   });
 
+  app.post('/admin/stories/:id/sections', async (request) => {
+    const story = await findStory((request.params as { id: string }).id);
+    const input = createSectionSchema.parse(request.body);
+    const order = await getDb().collection<DbSection>('sections').countDocuments({ storyId: story._id });
+    const section: DbSection = { _id: randomUUID(), storyId: story._id, title: input.title, subtitle: input.subtitle, order, createdAt: now(), updatedAt: now() };
+    await getDb().collection<DbSection>('sections').insertOne(section);
+    await touchStory(story._id);
+    return toSection(section);
+  });
+  app.patch('/admin/sections/:id', async (request) => {
+    const section = await findSection((request.params as { id: string }).id);
+    const input = updateSectionSchema.parse(request.body);
+    await getDb().collection<DbSection>('sections').updateOne({ _id: section._id }, { $set: { ...input, updatedAt: now() } });
+    await touchStory(section.storyId);
+    return toSection(await findSection(section._id));
+  });
+  app.delete('/admin/sections/:id', async (request) => {
+    const section = await findSection((request.params as { id: string }).id);
+    await getDb().collection<DbChapter>('chapters').updateMany(
+      { storyId: section.storyId, sectionId: section._id },
+      { $set: { sectionId: null, updatedAt: now() } }
+    );
+    await getDb().collection<DbSection>('sections').deleteOne({ _id: section._id });
+    await normalizeSectionOrder(section.storyId);
+    await touchStory(section.storyId);
+    return { deleted: true };
+  });
+  app.post('/admin/stories/:id/sections/reorder', async (request) => {
+    const story = await findStory((request.params as { id: string }).id);
+    const { ids } = reorderSchema.parse(request.body);
+    const current = await getDb().collection<DbSection>('sections').find({ storyId: story._id }).toArray();
+    if (current.length !== ids.length || !ids.every((id) => current.some((section) => section._id === id))) throw failure('INVALID_SECTION_ORDER', 400);
+    await getDb().collection<DbSection>('sections').bulkWrite(ids.map((_id, order) => ({ updateOne: { filter: { _id }, update: { $set: { order, updatedAt: now() } } } })));
+    await reorderChapterBlocksForSections(story._id, ids);
+    await touchStory(story._id);
+    return { reordered: true };
+  });
+
   app.post('/admin/stories/:id/chapters', async (request) => {
     const story = await findStory((request.params as { id: string }).id);
     const input = createChapterSchema.parse(request.body);
-    const order = await getDb().collection<DbChapter>('chapters').countDocuments({ storyId: story._id });
-    const chapter: DbChapter = { _id: randomUUID(), storyId: story._id, ...input, order, createdAt: now(), updatedAt: now() };
+    await assertSectionInStory(input.sectionId, story._id);
+    const existing = await getDb().collection<DbChapter>('chapters').find({ storyId: story._id }).sort({ order: 1 }).toArray();
+    let order = existing.length;
+    if (input.sectionId) {
+      const sectionChapters = existing.filter((chapter) => chapter.sectionId === input.sectionId);
+      if (sectionChapters.length) {
+        order = Math.max(...sectionChapters.map((chapter) => chapter.order)) + 1;
+        await getDb().collection<DbChapter>('chapters').updateMany(
+          { storyId: story._id, order: { $gte: order } },
+          { $inc: { order: 1 }, $set: { updatedAt: now() } }
+        );
+      }
+    }
+    const chapter: DbChapter = {
+      _id: randomUUID(),
+      storyId: story._id,
+      title: input.title,
+      subtitle: input.subtitle,
+      sectionId: input.sectionId,
+      order,
+      createdAt: now(),
+      updatedAt: now()
+    };
     await getDb().collection<DbChapter>('chapters').insertOne(chapter);
     await touchStory(story._id);
     return toChapter(chapter);
@@ -167,6 +412,7 @@ export async function registerAdminRoutes(app: FastifyInstance) {
   app.patch('/admin/chapters/:id', async (request) => {
     const chapter = await findChapter((request.params as { id: string }).id);
     const input = updateChapterSchema.parse(request.body);
+    if (input.sectionId !== undefined) await assertSectionInStory(input.sectionId, chapter.storyId);
     await getDb().collection<DbChapter>('chapters').updateOne({ _id: chapter._id }, { $set: { ...input, updatedAt: now() } });
     await touchStory(chapter.storyId);
     return toChapter((await findChapter(chapter._id)));
@@ -306,11 +552,14 @@ export async function registerAdminRoutes(app: FastifyInstance) {
   });
 
   app.get('/admin/stories/:id/preview', async (request) => {
-    const draft = await composePublication(await findStory((request.params as { id: string }).id));
+    const story = await findStory((request.params as { id: string }).id);
+    await backfillTravelToSections(story._id);
+    const draft = await composePublication(story);
     return { playback: draft.playback, issues: draft.issues };
   });
   app.post('/admin/stories/:id/publish', async (request, reply) => {
     const story = await findStory((request.params as { id: string }).id);
+    await backfillTravelToSections(story._id);
     const draft = await composePublication(story);
     if (draft.issues.length) return reply.code(422).send({ code: 'PUBLISH_VALIDATION_FAILED', issues: draft.issues });
     const previous = await getDb().collection<DbPublication>('story_publications').findOne({ storyId: story._id }, { sort: { version: -1 } });
