@@ -106,6 +106,20 @@ describe('viewer and scene contracts', () => {
         { id: 'text-1', type: 'text', body: 'Un ricordo in movimento', placement: 'bottom-left' }
       ]
     }])).toEqual([]);
+    expect(validatePublication([{ id: 'scene-split-videos-short', isHidden: false, layout: 'split-videos', blocks: [{ id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' }] }])).toMatchObject([{
+      code: 'INVALID_SCENE_LAYOUT',
+      message: 'Aggiungi ancora 1 video: ne servono esattamente 2 (ora: 1 video).'
+    }]);
+    expect(validatePublication([{
+      id: 'scene-split-videos',
+      isHidden: false,
+      layout: 'split-videos',
+      blocks: [
+        { id: 'video-1', type: 'video', mediaId: 'media-v1', alt: '' },
+        { id: 'video-2', type: 'video', mediaId: 'media-v2', alt: '' },
+        { id: 'text-1', type: 'text', body: 'Due video', placement: 'bottom-left' }
+      ]
+    }])).toEqual([]);
   });
 
   it('does not publish an empty visible draft', () => {

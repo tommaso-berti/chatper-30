@@ -1,5 +1,5 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl, IconButton, InputLabel, List, ListItemButton, MenuItem, Paper, Select, Slider, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl, IconButton, InputLabel, List, ListItemButton, MenuItem, Paper, Select, Stack, TextField, Typography } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
@@ -130,6 +130,9 @@ function normalizeBlocksForLayout(layout: Scene['layout'], blocks: ContentBlock[
   if (layout === 'split-images') {
     return [...blocks.filter((block) => block.type === 'image').slice(0, 2), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
   }
+  if (layout === 'split-videos') {
+    return [...blocks.filter((block) => block.type === 'video').slice(0, 2), ...blocks.filter((block) => block.type === 'text')].slice(0, 4);
+  }
   if (layout === 'photo-collage') {
     const slots = collageSlotCount(resolveCollageFormat(collageFormat));
     return [
@@ -181,7 +184,9 @@ function computeIssues(scenes: Scene[], media: MediaAsset[], chapterCount = 0): 
         issues.push({
           sceneId: scene.id,
           code: 'INVALID_MEDIA',
-          message: block.type === 'video' ? 'contiene un video non disponibile per questa storia' : 'contiene una foto non disponibile per questa storia'
+          message: block.type === 'video'
+            ? 'Questa scena contiene un video non disponibile per questa storia.'
+            : 'Questa scena contiene una foto non disponibile per questa storia.'
         });
       }
     }
@@ -318,8 +323,24 @@ function SortableMediaLibraryCard(props: Omit<Parameters<typeof MediaLibraryCard
 }
 
 function message(error: unknown) {
-  if (error instanceof ApiError && error.code === 'PUBLISH_VALIDATION_FAILED') return 'Correggi le scene evidenziate prima di pubblicare.';
+  if (error instanceof ApiError && error.code === 'PUBLISH_VALIDATION_FAILED') {
+    const issues = Array.isArray(error.details) ? error.details as PublishIssue[] : [];
+    if (issues.length === 1) return issues[0].message;
+    if (issues.length > 1) return `${issues.length} problemi da correggere: ${issues.map((issue) => issue.message).join(' · ')}`;
+    return 'Correggi le scene evidenziate prima di pubblicare.';
+  }
   return error instanceof Error ? error.message : 'REQUEST_FAILED';
+}
+
+function sceneLabel(scene: Scene) {
+  const layout = scene.layout === 'photo-collage'
+    ? `Collage ${resolveCollageFormat(scene.collageFormat)}`
+    : scene.layout === 'cover'
+      ? 'Foto a pagina'
+      : scene.layout === 'split-videos'
+        ? 'Due video'
+        : scene.layout;
+  return `Scena ${scene.order + 1} (${layout})`;
 }
 
 export function AdminPage() {
@@ -384,19 +405,25 @@ export function AdminPage() {
     const story = value.story.coverImage?.mediaId === id ? { ...value.story, coverImage: null } : value.story;
     return { ...value, media, scenes, story, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
   }), [updateCache]);
-  const onMediaMoved = useCallback((result: MoveMediaResult) => updateCache((value) => {
-    const movedSet = new Set(result.mediaIds);
-    const mediaById = new Map(result.media.map((asset) => [asset.id, asset]));
-    const media = value.media.map((asset) => mediaById.get(asset.id) ?? asset);
-    let scenes = value.scenes.map((scene) => ({
-      ...scene,
-      blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || !movedSet.has(block.mediaId))
-    }));
-    if (result.createdScene && !scenes.some((scene) => scene.id === result.createdScene!.id)) {
-      scenes = [...scenes, result.createdScene];
+  const onMediaMoved = useCallback((result: MoveMediaResult) => {
+    updateCache((value) => {
+      const movedSet = new Set(result.mediaIds);
+      const mediaById = new Map(result.media.map((asset) => [asset.id, asset]));
+      const media = value.media.map((asset) => mediaById.get(asset.id) ?? asset);
+      let scenes = value.scenes.map((scene) => ({
+        ...scene,
+        blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || !movedSet.has(block.mediaId))
+      }));
+      if (result.createdScene && !scenes.some((scene) => scene.id === result.createdScene!.id)) {
+        scenes = [...scenes, result.createdScene];
+      }
+      return { ...value, media, scenes, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
+    });
+    if (result.createdScene) {
+      setSelectedChapter(result.createdScene.chapterId);
+      setSelectedScene(result.createdScene.id);
     }
-    return { ...value, media, scenes, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
-  }), [updateCache]);
+  }, [updateCache]);
 
   const createSection = useMutation({
     mutationFn: () => api<Section>(`/admin/stories/${storyId}/sections`, { method: 'POST', body: JSON.stringify({ title: 'Nuova sezione', subtitle: '' }) }),
@@ -541,7 +568,17 @@ export function AdminPage() {
       }}>Anteprima</Button><Button data-qa="admin-settings" startIcon={<SettingsRoundedIcon />} onClick={() => setSettingsOpen(true)}>Impostazioni</Button><Button data-qa="publish-story" variant="contained" startIcon={<PublishRoundedIcon />} onClick={() => publish.mutate()} disabled={publish.isPending || !data.hasUnpublishedChanges}>Pubblica</Button><IconButton data-qa="admin-logout" aria-label="Esci" onClick={logout}><LogoutRoundedIcon /></IconButton></Stack></Stack>
       {notice && <AutoDismissAlert severity="success" messageKey={notice} onDismiss={() => setNotice(undefined)} onClose={() => setNotice(undefined)}>{notice}</AutoDismissAlert>}
       {error && <AutoDismissAlert severity="error" messageKey={error} onDismiss={() => setError(undefined)} onClose={() => setError(undefined)}>{error}</AutoDismissAlert>}
-      {data.issues.length > 0 && <AutoDismissAlert data-qa="publish-issues" severity="warning" messageKey={data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>{data.issues.length} problemi da correggere prima di pubblicare.</AutoDismissAlert>}
+      {data.issues.length > 0 && (
+        <Alert data-qa="publish-issues" severity="warning">
+          <Stack spacing={.5}>
+            <Typography fontWeight={700}>{data.issues.length === 1 ? '1 problema da correggere prima di pubblicare' : `${data.issues.length} problemi da correggere prima di pubblicare`}</Typography>
+            {data.issues.map((issue, index) => {
+              const scene = issue.sceneId ? data.scenes.find((item) => item.id === issue.sceneId) : undefined;
+              return <Typography key={`${issue.sceneId ?? 'story'}-${issue.code}-${index}`} variant="body2">{scene ? `${sceneLabel(scene)}: ${issue.message}` : issue.message}</Typography>;
+            })}
+          </Stack>
+        </Alert>
+      )}
     </Stack>
     <Box sx={{ minHeight: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '320px minmax(200px, .5fr) minmax(360px, 1.6fr)' }, gap: 2, alignItems: 'stretch' }}>
       <Paper data-qa="chapters-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -655,7 +692,11 @@ export function AdminPage() {
           </DndContext>
         </Box>
       </Paper>
-      <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
+      <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => {
+        const sceneHasIssue = data.issues.some((issue) => issue.sceneId === scene.id);
+        const layoutLabel = scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout === 'split-videos' ? 'Due video' : scene.layout;
+        return <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5, ...(sceneHasIssue ? { border: '1px solid', borderColor: 'warning.main' } : {}) }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {layoutLabel}</Typography><Stack direction="row" alignItems="center" spacing={.5}>{sceneHasIssue && <Chip size="small" color="warning" label="da correggere" /> }{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>;
+      })}</List></SortableContext></DndContext></Box></Paper>
       <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} chapters={data.chapters} scenes={data.scenes} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onMediaMoved={onMediaMoved} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
     </Box>
     <StorySettings
@@ -845,10 +886,6 @@ function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }:
               <Stack spacing={1.5}>
                 <Box component="img" data-qa="story-cover-preview" src={apiUrl(`/media/${draft.coverImage.mediaId}/medium`)} alt="" sx={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 1, background: '#171315' }} />
                 <TextField fullWidth size="small" label="Descrizione" value={draft.coverImage.alt} onChange={(event) => updateCoverImage({ alt: event.target.value })} />
-                <Typography variant="caption">Punto focale orizzontale</Typography>
-                <Slider value={draft.coverImage.focalPoint.x * 100} onChange={(_, value) => updateCoverImage({ focalPoint: { ...draft.coverImage!.focalPoint, x: Number(value) / 100 } })} />
-                <Typography variant="caption">Punto focale verticale</Typography>
-                <Slider value={draft.coverImage.focalPoint.y * 100} onChange={(_, value) => updateCoverImage({ focalPoint: { ...draft.coverImage!.focalPoint, y: Number(value) / 100 } })} />
                 <Stack direction="row" spacing={1}>
                   <Button data-qa="replace-story-cover" size="small" component="label" startIcon={<CloudUploadRoundedIcon />} disabled={isUploadingCover}>
                     {isUploadingCover ? 'Caricamento…' : 'Sostituisci foto'}
@@ -942,8 +979,8 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
     const asset = media.find((item) => item.id === mediaId);
     if (!asset || (asset.sceneId && asset.sceneId !== scene.id)) return;
     const kind = mediaKind(asset);
-    if (draft.layout === 'fullscreen-video' && kind !== 'video') return;
-    if (draft.layout !== 'fullscreen-video' && kind !== 'image') return;
+    if ((draft.layout === 'fullscreen-video' || draft.layout === 'split-videos') && kind !== 'video') return;
+    if (draft.layout !== 'fullscreen-video' && draft.layout !== 'split-videos' && kind !== 'image') return;
     setDraft((value) => {
       if (!value) return value;
       if (value.blocks.some((block) => (block.type === 'image' || block.type === 'video') && block.mediaId === mediaId)) {
@@ -955,7 +992,7 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
   const uploadFiles = async (files: File[]) => {
     const targetScene = draftRef.current;
     if (!files.length || !targetScene || isUploading) return;
-    const wantsVideo = targetScene.layout === 'fullscreen-video';
+    const wantsVideo = targetScene.layout === 'fullscreen-video' || targetScene.layout === 'split-videos';
     const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
     const isVideoFile = (file: File) => file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
     const accepted = files.filter(wantsVideo ? isVideoFile : isImageFile);
@@ -1002,16 +1039,23 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
     const blocks = normalizeBlocksForLayout(value.layout, value.blocks, collageFormat);
     return { ...value, collageFormat, blocks: arrangeCollageByOrientation(blocks, media) };
   });
-  const sceneIssues = draft ? validateSceneForPublication(draft) : issues.filter((issue) => issue.sceneId === scene.id);
-  const moveBlock = (from: number, to: number) => setDraft((value) => value ? { ...value, blocks: arrayMove(value.blocks, from, to) } : value);
-  const isVideoLayout = draft.layout === 'fullscreen-video';
+  const sceneIssues = [
+    ...(draft ? validateSceneForPublication(draft) : []),
+    ...issues.filter((issue) => issue.sceneId === scene.id && issue.code !== 'INVALID_SCENE_LAYOUT')
+  ];
+  const isVideoLayout = draft.layout === 'fullscreen-video' || draft.layout === 'split-videos';
   const allowsImages = draft.layout !== 'text-letter' && !isVideoLayout;
   const allowsVideos = isVideoLayout;
   const blockLimit = maxBlocksForLayout(draft.layout, draft.collageFormat);
   const atBlockLimit = draft.blocks.length >= blockLimit;
   const selectedMediaIds = draft.blocks.flatMap((block) => block.type === 'image' || block.type === 'video' ? [block.mediaId] : []);
   const collageImageSlots = draft.layout === 'photo-collage' ? collageSlotCount(resolveCollageFormat(draft.collageFormat)) : 0;
-  const atImageLimit = draft.layout === 'photo-collage' ? selectedMediaIds.length >= collageImageSlots : atBlockLimit;
+  const videoSlots = draft.layout === 'split-videos' ? 2 : draft.layout === 'fullscreen-video' ? 1 : 0;
+  const atImageLimit = draft.layout === 'photo-collage'
+    ? selectedMediaIds.length >= collageImageSlots
+    : isVideoLayout
+      ? selectedMediaIds.length >= videoSlots
+      : atBlockLimit;
   const selectedImageBlocks = draft.blocks.filter((block): block is Extract<ContentBlock, { type: 'image' }> => block.type === 'image');
   const reorderPhotos = (event: DragEndEvent) => {
     if (!event.over || event.active.id === event.over.id) return;
@@ -1050,11 +1094,12 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
         </Box>
         <IconButton data-qa="duplicate-scene" aria-label="Duplica scena" onClick={onDuplicate}><ContentCopyRoundedIcon /></IconButton>
       </Stack>
-      {sceneIssues.map((issue) => <AutoDismissAlert key={issue.code} severity="warning" messageKey={`${issue.sceneId ?? scene.id}:${issue.code}:${issue.message}`}>Questa scena {issue.message}.</AutoDismissAlert>)}
+      {sceneIssues.map((issue) => <Alert key={`${issue.code}:${issue.message}`} severity="warning">{issue.message}</Alert>)}
       <TextField select data-qa="scene-layout" label="Layout" value={draft.layout} onChange={(event) => changeLayout(event.target.value as Scene['layout'])} slotProps={{ select: { native: true } }}>
         <option value="cover">Foto a pagina (testo al centro)</option>
         <option value="fullscreen-image">Foto fullscreen</option>
         <option value="fullscreen-video">Video fullscreen</option>
+        <option value="split-videos">Due video</option>
         <option value="image-caption">Foto e annotazione</option>
         <option value="split-images">Due foto</option>
         <option value="photo-collage">Collage</option>
@@ -1067,12 +1112,16 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
         value={draft.durationMs / 1000}
         onChange={(event) => setDraft((value) => value ? { ...value, durationMs: Math.min(300, Math.max(3, Number(event.target.value))) * 1000 } : value)}
         slotProps={{ htmlInput: { min: 3, max: 300 } }}
-        helperText={isVideoLayout ? 'In presentazione TV la scena avanza automaticamente a fine video.' : undefined}
+        helperText={draft.layout === 'split-videos'
+          ? 'In presentazione TV la scena avanza automaticamente a fine del video più lungo.'
+          : isVideoLayout
+            ? 'In presentazione TV la scena avanza automaticamente a fine video.'
+            : undefined}
       />
       <Stack direction="row" spacing={1} flexWrap="wrap">
         <Button data-qa="add-text-block" size="small" onClick={addText} disabled={atBlockLimit}>Aggiungi testo</Button>
         {allowsImages && <Button data-qa="upload-image" size="small" component="label" startIcon={<CloudUploadRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica foto'}<input hidden type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={upload} /></Button>}
-        {allowsVideos && <Button data-qa="upload-video" size="small" component="label" startIcon={<VideocamRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica video'}<input hidden type="file" accept="video/mp4,video/webm,video/quicktime" onChange={upload} /></Button>}
+        {allowsVideos && <Button data-qa="upload-video" size="small" component="label" startIcon={<VideocamRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica video'}<input hidden type="file" multiple={draft.layout === 'split-videos'} accept="video/mp4,video/webm,video/quicktime" onChange={upload} /></Button>}
         {draft.layout === 'photo-collage' && selectedMediaIds.length > 1 && <Button data-qa="arrange-collage" size="small" onClick={() => setDraft((value) => value ? { ...value, blocks: arrangeCollageByOrientation(value.blocks, media) } : value)}>Disponi per orientamento</Button>}
       </Stack>
       {(allowsImages || allowsVideos) && (
@@ -1102,7 +1151,7 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
           <input
             hidden
             type="file"
-            multiple={allowsImages}
+            multiple={allowsImages || draft.layout === 'split-videos'}
             accept={allowsVideos ? 'video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp,image/heic,image/heif'}
             disabled={isUploading}
             onChange={upload}
@@ -1114,11 +1163,19 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
             {isUploading
               ? 'Caricamento…'
               : dropActive
-                ? allowsVideos ? 'Rilascia il video' : 'Rilascia le foto'
-                : allowsVideos ? 'Trascina qui un video' : 'Trascina qui le foto'}
+                ? allowsVideos
+                  ? draft.layout === 'split-videos' ? 'Rilascia i video' : 'Rilascia il video'
+                  : 'Rilascia le foto'
+                : allowsVideos
+                  ? draft.layout === 'split-videos' ? 'Trascina qui i video' : 'Trascina qui un video'
+                  : 'Trascina qui le foto'}
           </Typography>
           <Typography variant="caption">
-            {allowsVideos ? 'MP4, WebM o MOV · oppure clicca per scegliere' : 'JPG, PNG, WebP o HEIC · anche più file · oppure clicca'}
+            {allowsVideos
+              ? draft.layout === 'split-videos'
+                ? 'MP4, WebM o MOV · anche due file · oppure clicca'
+                : 'MP4, WebM o MOV · oppure clicca per scegliere'
+              : 'JPG, PNG, WebP o HEIC · anche più file · oppure clicca'}
           </Typography>
         </Box>
       )}
@@ -1129,11 +1186,13 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
             <Typography variant="caption" color="text.secondary">
               {draft.layout === 'photo-collage'
                 ? `Seleziona da 1 a ${collageImageSlots} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${collageImageSlots}). Trascina le selezionate per riordinarle; puoi aggiungere anche un testo.`
-                : isVideoLayout
-                  ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena; puoi aggiungere anche un testo.'
-                  : canReorderPhotos
-                    ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
-                    : 'Le foto caricate qui restano disponibili solo in questa scena.'}
+                : draft.layout === 'split-videos'
+                  ? `Seleziona esattamente due video (${selectedMediaIds.length}/2); puoi aggiungere anche un testo. L’ordine dei blocchi decide sinistra/destra.`
+                  : isVideoLayout
+                    ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena; puoi aggiungere anche un testo.'
+                    : canReorderPhotos
+                      ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
+                      : 'Le foto caricate qui restano disponibili solo in questa scena.'}
             </Typography>
           </Box>
           {movableMedia.length > 0 && (
@@ -1198,7 +1257,7 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
         )}
       </Stack>}
       <Divider />
-      {draft.blocks.map((block, index) => <BlockEditor key={block.id} block={block} onChange={(patch) => updateBlock(index, patch)} onRemove={() => setDraft((value) => value ? { ...value, blocks: value.blocks.filter((_, item) => item !== index) } : value)} onMoveUp={index ? () => moveBlock(index, index - 1) : undefined} onMoveDown={index < draft.blocks.length - 1 ? () => moveBlock(index, index + 1) : undefined} />)}
+      {draft.blocks.map((block, index) => block.type === 'image' ? null : <BlockEditor key={block.id} block={block} onChange={(patch) => updateBlock(index, patch)} onRemove={() => setDraft((value) => value ? { ...value, blocks: value.blocks.filter((_, item) => item !== index) } : value)} />)}
       <Stack direction="row" justifyContent="flex-end"><Button data-qa="toggle-scene-visibility" onClick={() => setDraft((value) => value ? { ...value, isHidden: !value.isHidden } : value)}>{draft.isHidden ? 'Mostra nella pubblicazione' : 'Nascondi dalla pubblicazione'}</Button></Stack>
     </Stack>
     <Dialog open={Boolean(mediaToDelete)} onClose={() => !isDeletingMedia && setMediaToDelete(undefined)}>
@@ -1228,9 +1287,8 @@ function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, 
   </Paper>;
 }
 
-function BlockEditor({ block, onChange, onRemove, onMoveUp, onMoveDown }: { block: ContentBlock; onChange: (patch: Partial<ContentBlock>) => void; onRemove: () => void; onMoveUp?: () => void; onMoveDown?: () => void }) {
-  const actions = <Stack direction="row"><IconButton size="small" aria-label="Sposta blocco su" disabled={!onMoveUp} onClick={onMoveUp}><KeyboardArrowUpRoundedIcon fontSize="small" /></IconButton><IconButton size="small" aria-label="Sposta blocco giù" disabled={!onMoveDown} onClick={onMoveDown}><KeyboardArrowDownRoundedIcon fontSize="small" /></IconButton><Button size="small" color="inherit" onClick={onRemove}>Rimuovi</Button></Stack>;
-  if (block.type === 'image') return <Paper data-qa="image-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={.75}><Stack direction="row" justifyContent="space-between" alignItems="center"><Typography>Immagine selezionata</Typography>{actions}</Stack><Stack direction="row" spacing={2}><Box sx={{ flex: 1 }}><Typography variant="caption">Focale X</Typography><Slider size="small" value={block.focalPoint.x * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, x: Number(value) / 100 } })} /></Box><Box sx={{ flex: 1 }}><Typography variant="caption">Focale Y</Typography><Slider size="small" value={block.focalPoint.y * 100} onChange={(_, value) => onChange({ focalPoint: { ...block.focalPoint, y: Number(value) / 100 } })} /></Box></Stack></Stack></Paper>;
-  if (block.type === 'video') return <Paper data-qa="video-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between"><Typography>Video selezionato</Typography>{actions}</Stack><Box component="video" data-qa="video-block-preview" src={apiUrl(`/media/${block.mediaId}/file`)} controls playsInline muted sx={{ width: '100%', maxHeight: 280, borderRadius: 1, background: '#171315' }} /><TextField fullWidth size="small" label="Descrizione" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} /></Stack></Paper>;
-  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between"><Typography>Annotazione</Typography>{actions}</Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Testo sull’immagine" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} helperText="Compare in basso sulla foto (anche su fullscreen e due foto), senza bisogno di clic." /></Paper>;
+function BlockEditor({ block, onChange, onRemove }: { block: ContentBlock; onChange: (patch: Partial<ContentBlock>) => void; onRemove: () => void }) {
+  if (block.type === 'image') return null;
+  if (block.type === 'video') return <Paper data-qa="video-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack spacing={1}><Stack direction="row" justifyContent="space-between" alignItems="center"><Typography>Video selezionato</Typography><Button size="small" color="inherit" onClick={onRemove}>Rimuovi</Button></Stack><Box component="video" data-qa="video-block-preview" src={apiUrl(`/media/${block.mediaId}/file`)} controls playsInline muted sx={{ width: '100%', maxHeight: 280, borderRadius: 1, background: '#171315' }} /><TextField fullWidth size="small" label="Descrizione" value={block.alt} onChange={(event) => onChange({ alt: event.target.value })} /></Stack></Paper>;
+  return <Paper data-qa="text-block-editor" variant="outlined" sx={{ p: 1.5 }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Typography>Annotazione</Typography><Button size="small" color="inherit" onClick={onRemove}>Rimuovi</Button></Stack><TextField fullWidth size="small" label="Titolo" value={block.title ?? ''} onChange={(event) => onChange({ title: event.target.value })} sx={{ mt: 1 }} /><TextField fullWidth multiline minRows={3} size="small" label="Testo sull’immagine" value={block.body} onChange={(event) => onChange({ body: event.target.value })} sx={{ mt: 1 }} helperText="Compare sempre in basso sulla foto." /></Paper>;
 }

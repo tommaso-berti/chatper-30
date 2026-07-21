@@ -252,7 +252,7 @@ async function composePublication(story: DbStory) {
   }
   for (const scene of visibleScenes) for (const block of scene.blocks) {
     if ((block.type === 'image' || block.type === 'video') && !availableMedia.has(block.mediaId)) {
-      issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: block.type === 'video' ? 'contiene un video non disponibile per questa storia' : 'contiene una foto non disponibile per questa storia' });
+      issues.push({ sceneId: scene.id, code: 'INVALID_MEDIA', message: block.type === 'video' ? 'Questa scena contiene un video non disponibile per questa storia.' : 'Questa scena contiene una foto non disponibile per questa storia.' });
     }
   }
   const playback = playbackStorySchema.parse({

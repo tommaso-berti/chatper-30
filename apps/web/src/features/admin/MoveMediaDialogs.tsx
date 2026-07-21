@@ -29,6 +29,21 @@ function isVideoAsset(asset: MediaAsset) {
   return (asset.kind ?? (asset.mimeType.startsWith('video/') ? 'video' : 'image')) === 'video';
 }
 
+/** Pick a sensible new-scene layout from the selected media count/kind. */
+function suggestLayoutForMedia(assets: MediaAsset[]): SceneLayout {
+  if (!assets.length) return 'photo-collage';
+  const videos = assets.filter(isVideoAsset).length;
+  const images = assets.length - videos;
+  if (videos > 0 && images === 0) {
+    if (videos === 1) return 'fullscreen-video';
+    if (videos === 2) return 'split-videos';
+    return 'fullscreen-video';
+  }
+  if (images === 1 && videos === 0) return 'fullscreen-image';
+  if (images === 2 && videos === 0) return 'split-images';
+  return 'photo-collage';
+}
+
 export function MoveMediaDialogs({
   open,
   storyId,
@@ -52,7 +67,7 @@ export function MoveMediaDialogs({
   useEffect(() => {
     if (!open) return;
     setStep('select');
-    setSelectedIds(sourceMedia.map((asset) => asset.id));
+    setSelectedIds([]);
     setTargetSceneId('');
     setCreatingNew(false);
     setNewChapterId(defaultChapterId ?? chapters[0]?.id ?? '');
@@ -72,6 +87,10 @@ export function MoveMediaDialogs({
 
   const allSelected = sourceMedia.length > 0 && selectedIds.length === sourceMedia.length;
   const selectedAssets = sourceMedia.filter((asset) => selectedIds.includes(asset.id));
+  const suggestedLayout = useMemo(
+    () => suggestLayoutForMedia(sourceMedia.filter((asset) => selectedIds.includes(asset.id))),
+    [sourceMedia, selectedIds]
+  );
 
   const toggleId = (id: string) => {
     setSelectedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -84,20 +103,26 @@ export function MoveMediaDialogs({
 
   const goToDestination = () => {
     if (!selectedIds.length) return;
+    setNewLayout(suggestedLayout);
     setStep('destination');
   };
 
-  const confirmMove = async () => {
+  const resolveExtractChapterId = () => {
+    const sourceScene = sourceSceneId ? scenes.find((scene) => scene.id === sourceSceneId) : undefined;
+    return sourceScene?.chapterId ?? defaultChapterId ?? chapters[0]?.id ?? '';
+  };
+
+  const runMove = async (options: { create?: { chapterId: string; layout: SceneLayout }; targetSceneId?: string }) => {
     if (!selectedIds.length || busy) return;
     setBusy(true);
     try {
       let createdScene: Scene | undefined;
-      let destinationId = targetSceneId;
-      if (creatingNew) {
-        if (!newChapterId) throw new Error('CHAPTER_REQUIRED');
+      let destinationId = options.targetSceneId ?? '';
+      if (options.create) {
+        if (!options.create.chapterId) throw new Error('CHAPTER_REQUIRED');
         createdScene = await api<Scene>(`/admin/stories/${storyId}/scenes`, {
           method: 'POST',
-          body: JSON.stringify({ chapterId: newChapterId, layout: newLayout })
+          body: JSON.stringify({ chapterId: options.create.chapterId, layout: options.create.layout })
         });
         destinationId = createdScene.id;
       }
@@ -113,6 +138,20 @@ export function MoveMediaDialogs({
     } finally {
       setBusy(false);
     }
+  };
+
+  const extractToNewScene = () => {
+    const chapterId = resolveExtractChapterId();
+    if (!chapterId) return;
+    void runMove({ create: { chapterId, layout: suggestedLayout } });
+  };
+
+  const confirmMove = () => {
+    if (creatingNew) {
+      void runMove({ create: { chapterId: newChapterId, layout: newLayout } });
+      return;
+    }
+    void runMove({ targetSceneId });
   };
 
   return <>
@@ -163,6 +202,13 @@ export function MoveMediaDialogs({
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={close}>Annulla</Button>
+        <Button
+          data-qa="extract-to-new-scene"
+          disabled={!selectedIds.length || busy || !resolveExtractChapterId()}
+          onClick={extractToNewScene}
+        >
+          {busy ? 'Estrazione…' : 'Estrai in nuova scena'}
+        </Button>
         <Button variant="contained" disabled={!selectedIds.length || busy} onClick={goToDestination}>Continua</Button>
       </DialogActions>
     </Dialog>
@@ -175,7 +221,7 @@ export function MoveMediaDialogs({
             Sposta {selectedAssets.length} media nella libreria di un’altra scena. Non verranno aggiunti automaticamente ai blocchi.
           </Typography>
           <FormControlLabel
-            control={<Checkbox data-qa="create-target-scene" checked={creatingNew} onChange={(_, checked) => { setCreatingNew(checked); if (checked) setTargetSceneId(''); }} />}
+            control={<Checkbox data-qa="create-target-scene" checked={creatingNew} onChange={(_, checked) => { setCreatingNew(checked); if (checked) { setTargetSceneId(''); setNewLayout(suggestedLayout); } }} />}
             label="Crea una scena nuova"
           />
           {creatingNew ? (
@@ -203,6 +249,7 @@ export function MoveMediaDialogs({
                 <MenuItem value="split-images">Due foto</MenuItem>
                 <MenuItem value="cover">Foto a pagina</MenuItem>
                 <MenuItem value="fullscreen-video">Video fullscreen</MenuItem>
+                <MenuItem value="split-videos">Due video</MenuItem>
                 <MenuItem value="text-letter">Lettera</MenuItem>
               </TextField>
             </Stack>
@@ -237,7 +284,7 @@ export function MoveMediaDialogs({
           data-qa="move-media-confirm"
           variant="contained"
           disabled={busy || (!creatingNew && !targetSceneId) || (creatingNew && !newChapterId)}
-          onClick={() => { void confirmMove(); }}
+          onClick={confirmMove}
         >
           {busy ? 'Spostamento…' : 'Sposta'}
         </Button>

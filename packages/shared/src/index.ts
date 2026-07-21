@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const storyStatusSchema = z.enum(['draft', 'published']);
-export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'fullscreen-video', 'image-caption', 'split-images', 'photo-collage', 'text-letter']);
+export const sceneLayoutSchema = z.enum(['cover', 'fullscreen-image', 'fullscreen-video', 'image-caption', 'split-images', 'split-videos', 'photo-collage', 'text-letter']);
 export const collageFormatSchema = z.enum(['2x2', '2x3', '3x2', '3x3', '4x2', '5x5']);
 export const mediaVariantSchema = z.enum(['thumbnail', 'medium', 'large']);
 export const mediaKindSchema = z.enum(['image', 'video']);
@@ -186,23 +186,73 @@ export function maxBlocksForLayout(layout: SceneLayout, collageFormat?: CollageF
   return 4;
 }
 
+function countLabel(count: number, singular: string, plural: string) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function sceneInventory(images: number, videos: number, texts: number) {
+  const parts: string[] = [];
+  if (images > 0) parts.push(countLabel(images, 'foto', 'foto'));
+  if (videos > 0) parts.push(countLabel(videos, 'video', 'video'));
+  if (texts > 0) parts.push(countLabel(texts, 'testo', 'testi'));
+  return parts.length ? parts.join(', ') : 'nessun contenuto';
+}
+
+function exactMediaMessage(kind: 'foto' | 'video', expected: number, images: number, videos: number, texts: number) {
+  const current = kind === 'foto' ? images : videos;
+  const otherKind = kind === 'foto' ? 'video' : 'foto';
+  const otherCount = kind === 'foto' ? videos : images;
+  const now = sceneInventory(images, videos, texts);
+  if (otherCount > 0) {
+    return `Rimuovi ${countLabel(otherCount, otherKind, otherKind)}: questo layout accetta solo ${countLabel(expected, kind, kind)} (ora: ${now}).`;
+  }
+  if (current < expected) {
+    const missing = expected - current;
+    return current === 0
+      ? `Aggiungi ${countLabel(expected, kind, kind)} (ora: ${now}).`
+      : `Aggiungi ancora ${countLabel(missing, kind, kind)}: ne servono esattamente ${expected} (ora: ${now}).`;
+  }
+  return `Rimuovi ${countLabel(current - expected, kind, kind)} in più: ne serve${expected === 1 ? '' : 'ono'} esattamente ${expected} (ora: ${now}).`;
+}
+
 export function validateSceneForPublication(scene: DraftScene): PublishIssue[] {
   if (scene.isHidden) return [];
   const images = scene.blocks.filter((block) => block.type === 'image').length;
   const videos = scene.blocks.filter((block) => block.type === 'video').length;
   const texts = scene.blocks.filter((block) => block.type === 'text').length;
+  const now = sceneInventory(images, videos, texts);
   const issue = (message: string): PublishIssue => ({ sceneId: scene.id, code: 'INVALID_SCENE_LAYOUT', message });
-  if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') return images === 1 && videos === 0 ? [] : [issue('richiede esattamente una foto')];
-  if (scene.layout === 'fullscreen-video') return videos === 1 && images === 0 ? [] : [issue('richiede esattamente un video')];
-  if (scene.layout === 'image-caption') return images === 1 && texts >= 1 && videos === 0 ? [] : [issue('richiede una foto e almeno un testo')];
-  if (scene.layout === 'split-images') return images === 2 && videos === 0 ? [] : [issue('richiede esattamente due foto')];
-  if (scene.layout === 'photo-collage') {
-    const slots = collageSlotCount(resolveCollageFormat(scene.collageFormat));
-    return images >= 1 && images <= slots && texts <= COLLAGE_MAX_TEXT_BLOCKS && videos === 0
-      ? []
-      : [issue(`richiede da 1 a ${slots} foto (testo opzionale)`)];
+  if (scene.layout === 'cover' || scene.layout === 'fullscreen-image') {
+    return images === 1 && videos === 0 ? [] : [issue(exactMediaMessage('foto', 1, images, videos, texts))];
   }
-  return images === 0 && videos === 0 && texts >= 1 ? [] : [issue('richiede almeno un testo e nessuna foto')];
+  if (scene.layout === 'fullscreen-video') {
+    return videos === 1 && images === 0 ? [] : [issue(exactMediaMessage('video', 1, images, videos, texts))];
+  }
+  if (scene.layout === 'image-caption') {
+    if (images === 1 && texts >= 1 && videos === 0) return [];
+    if (videos > 0) return [issue(`Rimuovi i video: questo layout richiede 1 foto e almeno 1 testo (ora: ${now}).`)];
+    if (images === 0) return [issue(`Aggiungi 1 foto e almeno 1 testo (ora: ${now}).`)];
+    if (images !== 1) return [issue(`Serve esattamente 1 foto con almeno 1 testo (ora: ${now}).`)];
+    return [issue(`Aggiungi almeno 1 testo oltre alla foto (ora: ${now}).`)];
+  }
+  if (scene.layout === 'split-images') {
+    return images === 2 && videos === 0 ? [] : [issue(exactMediaMessage('foto', 2, images, videos, texts))];
+  }
+  if (scene.layout === 'split-videos') {
+    return videos === 2 && images === 0 ? [] : [issue(exactMediaMessage('video', 2, images, videos, texts))];
+  }
+  if (scene.layout === 'photo-collage') {
+    const format = resolveCollageFormat(scene.collageFormat);
+    const slots = collageSlotCount(format);
+    if (images >= 1 && images <= slots && texts <= COLLAGE_MAX_TEXT_BLOCKS && videos === 0) return [];
+    if (videos > 0) return [issue(`Rimuovi i video: il collage ${format} accetta da 1 a ${slots} foto (ora: ${now}).`)];
+    if (images === 0) return [issue(`Aggiungi almeno 1 foto al collage ${format} (ora: ${now}).`)];
+    if (images > slots) return [issue(`Rimuovi ${countLabel(images - slots, 'foto', 'foto')}: il collage ${format} ne ammette al massimo ${slots} (ora: ${now}).`)];
+    return [issue(`Il collage ammette al massimo ${COLLAGE_MAX_TEXT_BLOCKS} testi (ora: ${now}).`)];
+  }
+  if (images === 0 && videos === 0 && texts >= 1) return [];
+  if (images > 0 || videos > 0) return [issue(`Rimuovi foto e video: la lettera accetta solo testo (ora: ${now}).`)];
+  return [issue(`Aggiungi almeno 1 testo (ora: ${now}).`)];
 }
 
 export function validatePublication(scenes: DraftScene[], chapterCount = 0): PublishIssue[] {

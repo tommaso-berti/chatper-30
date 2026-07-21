@@ -32,7 +32,7 @@
 | admin | `confirm-delete` | Conferma cancellazione bozza |
 | admin | `scene-editor` / `media-library` / `add-media-{id}` | Composizione e media della scena; con 2+ foto selezionate si trascinano nella stessa griglia per riordinarle |
 | admin | `upload-image` / `upload-video` / `media-dropzone` | Upload foto o video nella scena (pulsanti o trascinamento) |
-| admin | `move-media-open` / `move-media-select` / `move-media-destination` / `move-media-confirm` / `create-target-scene` | Spostamento bulk media (solo libreria) verso scena esistente o nuova |
+| admin | `move-media-open` / `move-media-select` / `extract-to-new-scene` / `move-media-destination` / `move-media-confirm` / `create-target-scene` | Spostamento bulk media (solo libreria) verso scena esistente o nuova; estrazione one-click con layout suggerito da conteggio/tipo media |
 | admin | `video-block-editor` / `video-block-preview` | Blocco video selezionato in editor |
 | admin | `open-gallery` / `admin-gallery` | Apertura e contenitore galleria media |
 | admin | `gallery-chapter-{id}` / `gallery-scene-{id}` / `gallery-media-{id}` | Raggruppamento foto in galleria |

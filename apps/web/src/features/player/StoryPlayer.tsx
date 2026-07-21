@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Box, Button, Drawer, IconButton, LinearProgress, List, ListItemButton, ListItemText, Stack, Typography } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
@@ -652,13 +652,7 @@ function CollageScene({
   </>;
 }
 
-function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene; autoplay?: boolean; onPlaybackEnded?: () => void }) {
-  const video = videoBlocks(scene.blocks)[0];
-  const texts = textBlocks(scene.blocks);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [isPortrait, setIsPortrait] = useState(false);
-  const hasCaption = texts.length > 0;
-
+function useDelayedMutedAutoplay(videoRef: RefObject<HTMLVideoElement | null>, mediaKey: string | undefined) {
   useEffect(() => {
     const node = videoRef.current;
     if (!node) return;
@@ -673,7 +667,16 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
       window.clearTimeout(timer);
       node.pause();
     };
-  }, [video?.mediaId]);
+  }, [mediaKey, videoRef]);
+}
+
+function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene; autoplay?: boolean; onPlaybackEnded?: () => void }) {
+  const video = videoBlocks(scene.blocks)[0];
+  const texts = textBlocks(scene.blocks);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPortrait, setIsPortrait] = useState(false);
+  const hasCaption = texts.length > 0;
+  useDelayedMutedAutoplay(videoRef, video?.mediaId);
 
   if (!video) {
     return <Box data-qa="book-video-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: '#171315' }}>
@@ -722,6 +725,78 @@ function VideoScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene
   </Box>;
 }
 
+function SplitVideoPanel({ video, autoplay, onEnded }: { video: Extract<ContentBlock, { type: 'video' }>; autoplay?: boolean; onEnded: () => void }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPortrait, setIsPortrait] = useState(false);
+  useDelayedMutedAutoplay(videoRef, video.mediaId);
+
+  return <Box sx={{ minHeight: 0, position: 'relative', zIndex: 0, overflow: 'hidden', background: '#0E0A0C' }}>
+    <Box
+      component="video"
+      ref={videoRef}
+      data-qa="book-split-video"
+      key={video.mediaId}
+      src={apiUrl(`/media/${video.mediaId}/file`)}
+      controls
+      playsInline
+      muted
+      preload="auto"
+      aria-label={video.alt || 'Video'}
+      onLoadedMetadata={(event) => {
+        const node = event.currentTarget;
+        setIsPortrait(node.videoHeight > node.videoWidth);
+      }}
+      onEnded={() => {
+        if (autoplay) onEnded();
+      }}
+      sx={{
+        width: '100%',
+        height: '100%',
+        objectFit: isPortrait ? 'contain' : 'cover',
+        background: '#0E0A0C'
+      }}
+    />
+  </Box>;
+}
+
+function SplitVideosScene({ scene, autoplay, onPlaybackEnded }: { scene: PlaybackScene; autoplay?: boolean; onPlaybackEnded?: () => void }) {
+  const videos = videoBlocks(scene.blocks).slice(0, 2);
+  const texts = textBlocks(scene.blocks);
+  const hasCaption = texts.length > 0;
+  const endedRef = useRef([false, false]);
+  const mediaKey = videos.map((video) => video.mediaId).join('|');
+
+  useEffect(() => {
+    endedRef.current = [false, false];
+  }, [mediaKey]);
+
+  const markEnded = (index: number) => {
+    endedRef.current[index] = true;
+    // Advance after the longer clip: the shorter one ends first, then we wait for the other.
+    if (endedRef.current[0] && endedRef.current[1]) onPlaybackEnded?.();
+  };
+
+  if (videos.length < 2) {
+    return <Box data-qa="book-split-videos-page" sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', background: '#171315' }}>
+      <Typography sx={{ color: 'rgba(255,248,244,.7)' }}>Video non disponibili.</Typography>
+    </Box>;
+  }
+
+  return <Box data-qa="book-split-videos-page" sx={{ minHeight: '100%', position: 'relative', isolation: 'isolate', display: 'grid', gridTemplateRows: { xs: '1fr 1fr', md: '1fr' }, gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 1, md: 2 }, p: { xs: 1, md: 2 }, pb: contentBottomPad, background: '#171315' }}>
+    {videos.map((video, index) => (
+      <SplitVideoPanel key={video.id} video={video} autoplay={autoplay} onEnded={() => markEnded(index)} />
+    ))}
+    {hasCaption && <>
+      <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '42%', zIndex: 2, background: 'linear-gradient(180deg, rgba(14,10,12,0), rgba(14,10,12,.55) 70%, rgba(14,10,12,.72))', pointerEvents: 'none' }} />
+      <Box sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', alignItems: 'end', pt: { xs: 3, md: 7 }, px: { xs: 3, md: 7 }, pb: contentBottomPad, pointerEvents: 'none', transform: 'translateZ(0)' }}>
+        <Box data-qa="book-split-videos-caption" sx={{ width: 'min(100%, 760px)', color: playerText, textShadow: '0 3px 20px rgba(0,0,0,.55)' }}>
+          <StoryCopy scene={scene} />
+        </Box>
+      </Box>
+    </>}
+  </Box>;
+}
+
 function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, onVideoEnded }: { scene: PlaybackScene; onCollageLightboxChange?: (open: boolean) => void; onNavigatePage?: (delta: number) => void; autoplay?: boolean; onVideoEnded?: () => void }) {
   const images = imageBlocks(scene.blocks);
   const texts = textBlocks(scene.blocks);
@@ -731,6 +806,8 @@ function StoryScene({ scene, onCollageLightboxChange, onNavigatePage, autoplay, 
   if (scene.layout === 'text-letter') return <LetterScene scene={scene} />;
 
   if (scene.layout === 'fullscreen-video') return <VideoScene scene={scene} autoplay={autoplay} onPlaybackEnded={onVideoEnded} />;
+
+  if (scene.layout === 'split-videos') return <SplitVideosScene scene={scene} autoplay={autoplay} onPlaybackEnded={onVideoEnded} />;
 
   if (scene.layout === 'photo-collage') return <CollageScene scene={scene} onLightboxChange={onCollageLightboxChange} onNavigatePage={onNavigatePage} />;
 
@@ -1024,7 +1101,7 @@ function BookPlayer({ playback, present, initialSceneId, initialChapterId }: { p
   }, [change, collageLightboxOpen, collageOwnsNav, present, started]);
   useEffect(() => {
     if (!autoplay || !present || !started || !current || pageIndex === pages.length - 1 || current.kind === 'closing' || collageLightboxOpen) return;
-    if (current.kind === 'scene' && current.scene.layout === 'fullscreen-video') return;
+    if (current.kind === 'scene' && (current.scene.layout === 'fullscreen-video' || current.scene.layout === 'split-videos')) return;
     const duration = current.kind === 'scene'
       ? current.scene.durationMs
       : current.kind === 'section'

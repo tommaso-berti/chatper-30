@@ -29,7 +29,11 @@ export function AdminPreviewPage() {
     <Box sx={{ position: 'fixed', zIndex: 4, top: 16, right: 16 }}>
       <Stack spacing={1} alignItems="end">
         <Button data-qa="back-to-editor" variant="contained" startIcon={<ArrowBackRoundedIcon />} onClick={backToEditor}>Torna all’editor</Button>
-        {preview.data.issues.length > 0 && <AutoDismissAlert severity="warning" messageKey={preview.data.issues.map((issue) => `${issue.sceneId}:${issue.code}`).join('|')}>Anteprima bozza: {preview.data.issues.length} problemi bloccano la pubblicazione.</AutoDismissAlert>}
+        {preview.data.issues.length > 0 && (
+          <AutoDismissAlert severity="warning" messageKey={preview.data.issues.map((issue) => `${issue.sceneId}:${issue.code}:${issue.message}`).join('|')}>
+            Anteprima bozza: {preview.data.issues.map((issue) => issue.message).join(' · ')}
+          </AutoDismissAlert>
+        )}
       </Stack>
     </Box>
     <StoryPlayer playback={preview.data.playback} present={false} initialSceneId={sceneId} initialChapterId={chapterId} />
