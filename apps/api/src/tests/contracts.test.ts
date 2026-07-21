@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentBlockSchema, createChapterSchema, playbackStorySchema, storyCoverImageSchema, unlockRequestSchema, updateChapterSchema, updateStorySchema, validatePublication } from '@capitolo30/shared';
+import { contentBlockSchema, createChapterSchema, moveMediaSchema, playbackStorySchema, storyCoverImageSchema, unlockRequestSchema, updateChapterSchema, updateStorySchema, validatePublication } from '@capitolo30/shared';
 
 describe('viewer and scene contracts', () => {
   it('accepts a valid six digit viewer PIN and story slug', () => {
@@ -112,5 +112,15 @@ describe('viewer and scene contracts', () => {
     expect(validatePublication([])).toMatchObject([{ code: 'NO_VISIBLE_SCENES' }]);
     expect(validatePublication([], 0)).toMatchObject([{ code: 'NO_VISIBLE_SCENES' }]);
     expect(validatePublication([], 1)).toEqual([]);
+  });
+
+  it('accepts a media move payload with one or more ids', () => {
+    expect(moveMediaSchema.parse({ mediaIds: ['media-1'], targetSceneId: 'scene-2' })).toEqual({
+      mediaIds: ['media-1'],
+      targetSceneId: 'scene-2'
+    });
+    expect(moveMediaSchema.parse({ mediaIds: ['a', 'b'], targetSceneId: 'scene-9' }).mediaIds).toHaveLength(2);
+    expect(() => moveMediaSchema.parse({ mediaIds: [], targetSceneId: 'scene-2' })).toThrow();
+    expect(() => moveMediaSchema.parse({ mediaIds: ['media-1'] })).toThrow();
   });
 });

@@ -11,6 +11,7 @@
 | player | `book-cover` / `book-open-gift` | Copertina e apertura del regalo |
 | player | `book-closing` / `book-reread` / `book-closing-index` | Pagina finale, rileggi e indice |
 | player | `book-chapter-opener` / `book-chapter-continue` | Apertura capitolo (anche senza scene / senza «CAPITOLO N») e CTA Continua/Apri |
+| player | `book-section-opener` / `book-section-continue` | Apertura sezione nello slideshow (titolo periodo + nota) prima dei suoi capitoli |
 | player | `book-collage-page` / `book-collage-grid` / `book-collage-cell` / `book-collage-caption` / `book-collage-lightbox` / `book-collage-lightbox-close` | Collage (fino a 5×5, testo overlay opzionale): hover zoom desktop, lightbox tap mobile, thumbnail su griglie dense |
 | player | `book-video-page` / `book-video` / `book-video-caption` | Scena video fullscreen, elemento `<video>` e testo overlay opzionale |
 | player | `book-diptych-page` / `book-diptych-caption` | Due foto con annotazione opzionale in basso |
@@ -30,7 +31,8 @@
 | admin | `section-title` / `section-subtitle` / `save-section` | Modifica sezione (titolo libero, es. anno o periodo) |
 | admin | `confirm-delete` | Conferma cancellazione bozza |
 | admin | `scene-editor` / `media-library` / `add-media-{id}` | Composizione e media della scena; con 2+ foto selezionate si trascinano nella stessa griglia per riordinarle |
-| admin | `upload-image` / `upload-video` | Upload foto o video nella scena |
+| admin | `upload-image` / `upload-video` / `media-dropzone` | Upload foto o video nella scena (pulsanti o trascinamento) |
+| admin | `move-media-open` / `move-media-select` / `move-media-destination` / `move-media-confirm` / `create-target-scene` | Spostamento bulk media (solo libreria) verso scena esistente o nuova |
 | admin | `video-block-editor` / `video-block-preview` | Blocco video selezionato in editor |
 | admin | `open-gallery` / `admin-gallery` | Apertura e contenitore galleria media |
 | admin | `gallery-chapter-{id}` / `gallery-scene-{id}` / `gallery-media-{id}` | Raggruppamento foto in galleria |

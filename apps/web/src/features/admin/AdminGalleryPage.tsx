@@ -2,15 +2,26 @@ import { useCallback, useMemo, useState } from 'react';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Paper, Stack, Typography } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import DriveFileMoveRoundedIcon from '@mui/icons-material/DriveFileMoveRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import type { Chapter, MediaAsset, PublishIssue, Scene, Story } from '@capitolo30/shared';
+import type { Chapter, MediaAsset, PublishIssue, Scene, Section, Story } from '@capitolo30/shared';
 import { api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
+import { MoveMediaDialogs, type MoveMediaResult } from './MoveMediaDialogs.js';
 
-type EditorData = { story: Story; chapters: Chapter[]; scenes: Scene[]; media: MediaAsset[]; publication: { version: number; publishedAt: string } | null; hasUnpublishedChanges: boolean; issues: PublishIssue[] };
+type EditorData = {
+  story: Story;
+  sections?: Section[];
+  chapters: Chapter[];
+  scenes: Scene[];
+  media: MediaAsset[];
+  publication: { version: number; publishedAt: string } | null;
+  hasUnpublishedChanges: boolean;
+  issues: PublishIssue[];
+};
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'REQUEST_FAILED';
@@ -21,6 +32,7 @@ export function AdminGalleryPage() {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
   const [mediaToDelete, setMediaToDelete] = useState<MediaAsset>();
+  const [moveSource, setMoveSource] = useState<{ sceneId: string; media: MediaAsset[] }>();
   const session = useQuery({ queryKey: ['auth-session'], queryFn: () => api<{ user: { name: string } | null }>('/auth/session') });
   const stories = useQuery({ queryKey: ['stories'], queryFn: () => api<{ stories: Story[] }>('/admin/stories'), enabled: Boolean(session.data?.user) });
   const storyId = stories.data?.stories[0]?.id;
@@ -43,6 +55,24 @@ export function AdminGalleryPage() {
     },
     onError: fail
   });
+
+  const applyMove = useCallback((result: MoveMediaResult) => {
+    queryClient.setQueryData<EditorData>(['editor', storyId], (old) => {
+      if (!old) return old;
+      const movedSet = new Set(result.mediaIds);
+      const mediaById = new Map(result.media.map((asset) => [asset.id, asset]));
+      const media = old.media.map((asset) => mediaById.get(asset.id) ?? asset);
+      let scenes = old.scenes.map((scene) => ({
+        ...scene,
+        blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || !movedSet.has(block.mediaId))
+      }));
+      if (result.createdScene && !scenes.some((scene) => scene.id === result.createdScene!.id)) {
+        scenes = [...scenes, result.createdScene];
+      }
+      return { ...old, media, scenes, hasUnpublishedChanges: true };
+    });
+    setMoveSource(undefined);
+  }, [queryClient, storyId]);
 
   const logout = async () => {
     try {
@@ -95,6 +125,7 @@ export function AdminGalleryPage() {
   if (!data || !storyId) return <Box sx={{ p: 4 }}>Caricamento della galleria…</Box>;
 
   const isEmpty = sections.chapters.length === 0 && sections.orphans.length === 0;
+  const moveSourceScene = moveSource ? data.scenes.find((scene) => scene.id === moveSource.sceneId) : undefined;
 
   return <Box data-qa="admin-gallery" sx={{ minHeight: '100vh', boxSizing: 'border-box', p: { xs: 1.5, md: 2 }, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', gap: 1.5 }}>
     <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}>
@@ -116,7 +147,17 @@ export function AdminGalleryPage() {
             <Typography fontWeight={700} sx={{ fontSize: '1.25rem' }}>{chapter.title}</Typography>
             {scenes.map(({ scene, media }) => (
               <Paper key={scene.id} data-qa={`gallery-scene-${scene.id}`} variant="outlined" sx={{ p: 2 }}>
-                <Typography fontWeight={700} sx={{ mb: 1.5 }}>Scena {scene.order + 1} · {scene.layout}</Typography>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
+                  <Typography fontWeight={700}>Scena {scene.order + 1} · {scene.layout}</Typography>
+                  <Button
+                    data-qa="move-media-open"
+                    size="small"
+                    startIcon={<DriveFileMoveRoundedIcon />}
+                    onClick={() => setMoveSource({ sceneId: scene.id, media })}
+                  >
+                    Sposta…
+                  </Button>
+                </Stack>
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))', gap: 1.25 }}>
                   {media.map((asset) => (
                     <GalleryMediaCard
@@ -155,6 +196,20 @@ export function AdminGalleryPage() {
         <Button data-qa="confirm-delete-media" color="error" variant="contained" disabled={deleteMedia.isPending} onClick={() => mediaToDelete && deleteMedia.mutate(mediaToDelete.id)}>Cancella media</Button>
       </DialogActions>
     </Dialog>
+    {moveSource && (
+      <MoveMediaDialogs
+        open={Boolean(moveSource)}
+        storyId={storyId}
+        sourceMedia={moveSource.media}
+        chapters={data.chapters}
+        scenes={data.scenes}
+        sourceSceneId={moveSource.sceneId}
+        defaultChapterId={moveSourceScene?.chapterId}
+        onClose={() => setMoveSource(undefined)}
+        onMoved={applyMove}
+        onError={fail}
+      />
+    )}
   </Box>;
 }
 

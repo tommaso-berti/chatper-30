@@ -6,6 +6,7 @@ import {
   createSceneSchema,
   createSectionSchema,
   DEFAULT_COLLAGE_FORMAT,
+  moveMediaSchema,
   playbackStorySchema,
   reorderSchema,
   updateChapterSchema,
@@ -525,6 +526,36 @@ export async function registerAdminRoutes(app: FastifyInstance) {
     };
     await getDb().collection<DbMedia>('media_assets').insertOne(media);
     return toMedia(media);
+  });
+  app.post('/admin/media/move', async (request, reply) => {
+    const input = moveMediaSchema.parse(request.body);
+    const targetScene = await findScene(input.targetSceneId);
+    const targetChapter = await findChapter(targetScene.chapterId);
+    const story = await findStory(targetChapter.storyId);
+    const mediaIds = [...new Set(input.mediaIds)];
+    const assets = await getDb().collection<DbMedia>('media_assets').find({ _id: { $in: mediaIds } }).toArray();
+    if (assets.length !== mediaIds.length) return reply.code(404).send({ code: 'MEDIA_NOT_FOUND' });
+    if (assets.some((asset) => asset.deletedAt)) return reply.code(400).send({ code: 'MEDIA_DELETED' });
+    if (assets.some((asset) => asset.storyId !== story._id)) return reply.code(400).send({ code: 'MEDIA_STORY_MISMATCH' });
+    const coverId = story.coverImage?.mediaId;
+    if (coverId && mediaIds.includes(coverId)) return reply.code(400).send({ code: 'STORY_COVER_NOT_MOVABLE' });
+    if (assets.some((asset) => asset.sceneId == null)) return reply.code(400).send({ code: 'MEDIA_SCENE_REQUIRED' });
+
+    const chapters = await getDb().collection<DbChapter>('chapters').find({ storyId: story._id }, { projection: { _id: 1 } }).toArray();
+    const chapterIds = chapters.map((chapter) => chapter._id);
+    if (chapterIds.length) {
+      await getDb().collection<DbScene>('scenes').updateMany(
+        { chapterId: { $in: chapterIds } },
+        { $pull: { blocks: { mediaId: { $in: mediaIds } } } }
+      );
+    }
+    await getDb().collection<DbMedia>('media_assets').updateMany(
+      { _id: { $in: mediaIds }, storyId: story._id },
+      { $set: { sceneId: targetScene._id } }
+    );
+    await touchStory(story._id);
+    const moved = await getDb().collection<DbMedia>('media_assets').find({ _id: { $in: mediaIds } }).toArray();
+    return { moved: mediaIds, targetSceneId: targetScene._id, media: moved.map(toMedia) };
   });
   app.delete('/admin/media/:id', async (request) => {
     const media = await getDb().collection<DbMedia>('media_assets').findOne({ _id: (request.params as { id: string }).id });

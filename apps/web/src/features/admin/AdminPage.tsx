@@ -1,10 +1,11 @@
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl, IconButton, InputLabel, List, ListItemButton, MenuItem, Paper, Select, Slider, Stack, TextField, Typography } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded';
+import DriveFileMoveRoundedIcon from '@mui/icons-material/DriveFileMoveRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded';
@@ -22,6 +23,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { COLLAGE_FORMAT_OPTIONS, COLLAGE_MAX_TEXT_BLOCKS, collageSlotCount, maxBlocksForLayout, resolveCollageFormat, validatePublication, validateSceneForPublication, type Chapter, type CollageFormat, type ContentBlock, type MediaAsset, type PublishIssue, type Scene, type Section, type Story, type StoryCoverImage } from '@capitolo30/shared';
 import { ApiError, api, apiUrl } from '../../api/client.js';
 import { AutoDismissAlert } from '../../AutoDismissAlert.js';
+import { MoveMediaDialogs, type MoveMediaResult } from './MoveMediaDialogs.js';
 
 type EditorData = {
   story: Story;
@@ -382,6 +384,19 @@ export function AdminPage() {
     const story = value.story.coverImage?.mediaId === id ? { ...value.story, coverImage: null } : value.story;
     return { ...value, media, scenes, story, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
   }), [updateCache]);
+  const onMediaMoved = useCallback((result: MoveMediaResult) => updateCache((value) => {
+    const movedSet = new Set(result.mediaIds);
+    const mediaById = new Map(result.media.map((asset) => [asset.id, asset]));
+    const media = value.media.map((asset) => mediaById.get(asset.id) ?? asset);
+    let scenes = value.scenes.map((scene) => ({
+      ...scene,
+      blocks: scene.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || !movedSet.has(block.mediaId))
+    }));
+    if (result.createdScene && !scenes.some((scene) => scene.id === result.createdScene!.id)) {
+      scenes = [...scenes, result.createdScene];
+    }
+    return { ...value, media, scenes, issues: computeIssues(scenes, media, value.chapters.length), hasUnpublishedChanges: true };
+  }), [updateCache]);
 
   const createSection = useMutation({
     mutationFn: () => api<Section>(`/admin/stories/${storyId}/sections`, { method: 'POST', body: JSON.stringify({ title: 'Nuova sezione', subtitle: '' }) }),
@@ -641,7 +656,7 @@ export function AdminPage() {
         </Box>
       </Paper>
       <Paper data-qa="scenes-panel" sx={{ p: 1.25, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}><Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1 }}><Typography fontWeight={700}>Scene</Typography><IconButton data-qa="create-scene" aria-label="Nuova scena" onClick={() => createScene.mutate()} disabled={!selectedChapter}><AddRoundedIcon /></IconButton></Stack><Box sx={{ minHeight: 0, overflowY: 'auto', pr: .5 }}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder('scenes', event)}><SortableContext items={chapterScenes.map((scene) => scene.id)} strategy={verticalListSortingStrategy}><List disablePadding>{chapterScenes.map((scene) => <SortableRow key={scene.id} id={scene.id}><ListItemButton selected={scene.id === selectedScene} onClick={() => setSelectedScene(scene.id)} sx={{ borderRadius: 2, mb: .5 }}><Stack direction="row" justifyContent="space-between" alignItems="center" width="100%"><Typography>{scene.order + 1}. {scene.layout === 'photo-collage' ? `Collage ${resolveCollageFormat(scene.collageFormat)}` : scene.layout === 'cover' ? 'Foto a pagina' : scene.layout}</Typography><Stack direction="row" alignItems="center">{scene.isHidden && <Chip size="small" label="nascosta" />}<IconButton data-qa={`delete-scene-${scene.id}`} size="small" aria-label="Cancella scena" onClick={(event) => { event.stopPropagation(); setDeleteTarget({ type: 'scene', id: scene.id, label: `Scena ${scene.order + 1}` }); }}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Stack></Stack></ListItemButton></SortableRow>)}</List></SortableContext></DndContext></Box></Paper>
-      <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
+      <SceneEditor deletedSceneId={deletedSceneId} scene={activeScene} media={data.media} chapters={data.chapters} scenes={data.scenes} storyId={storyId} issues={data.issues} onSaved={onSceneSaved} onMediaAdded={onMediaAdded} onMediaDeleted={onMediaDeleted} onMediaMoved={onMediaMoved} onDuplicate={() => activeScene && duplicate.mutate(activeScene.id)} onError={fail} />
     </Box>
     <StorySettings
       open={settingsOpen}
@@ -863,13 +878,15 @@ function StorySettings({ open, story, onClose, onSaved, onMediaAdded, onError }:
   </Dialog>;
 }
 
-function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, onMediaAdded, onMediaDeleted, onDuplicate, onError }: { deletedSceneId?: string; scene?: Scene; media: MediaAsset[]; storyId: string; issues: PublishIssue[]; onSaved: (scene: Scene) => void; onMediaAdded: (asset: MediaAsset) => void; onMediaDeleted: (id: string) => void; onDuplicate: () => void; onError: (error: unknown) => void }) {
+function SceneEditor({ deletedSceneId, scene, media, chapters, scenes, storyId, issues, onSaved, onMediaAdded, onMediaDeleted, onMediaMoved, onDuplicate, onError }: { deletedSceneId?: string; scene?: Scene; media: MediaAsset[]; chapters: Chapter[]; scenes: Scene[]; storyId: string; issues: PublishIssue[]; onSaved: (scene: Scene) => void; onMediaAdded: (asset: MediaAsset) => void; onMediaDeleted: (id: string) => void; onMediaMoved: (result: MoveMediaResult) => void; onDuplicate: () => void; onError: (error: unknown) => void }) {
   const [draft, setDraft] = useState<Scene>(); const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved'); const timer = useRef<number | undefined>(undefined);
   const draftRef = useRef<Scene | undefined>(undefined);
   const sceneRef = useRef<Scene | undefined>(undefined);
   const [mediaToDelete, setMediaToDelete] = useState<MediaAsset>();
   const [isDeletingMedia, setIsDeletingMedia] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const createImageBlock = (mediaId: string): ContentBlock => ({ id: crypto.randomUUID(), type: 'image', mediaId, alt: '', focalPoint: { x: .5, y: .5 } });
   const createVideoBlock = (mediaId: string): ContentBlock => ({ id: crypto.randomUUID(), type: 'video', mediaId, alt: '' });
   const appendMediaBlock = (sourceScene: Scene, mediaId: string, kind: 'image' | 'video'): Scene => ({
@@ -935,13 +952,20 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
       return ensureCaptionText(appendMediaBlock(value, mediaId, kind));
     });
   };
-  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])];
+  const uploadFiles = async (files: File[]) => {
     const targetScene = draftRef.current;
-    if (!files.length || !targetScene) return;
+    if (!files.length || !targetScene || isUploading) return;
+    const wantsVideo = targetScene.layout === 'fullscreen-video';
+    const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+    const isVideoFile = (file: File) => file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
+    const accepted = files.filter(wantsVideo ? isVideoFile : isImageFile);
+    if (!accepted.length) {
+      onError(new Error(wantsVideo ? 'Trascina un video MP4, WebM o MOV.' : 'Trascina foto JPG, PNG, WebP o HEIC.'));
+      return;
+    }
     setIsUploading(true);
     try {
-      for (const file of files) {
+      for (const file of accepted) {
         const form = new FormData();
         form.set('storyId', storyId);
         form.set('sceneId', targetScene.id);
@@ -953,8 +977,18 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
       onError(error);
     } finally {
       setIsUploading(false);
-      event.target.value = '';
     }
+  };
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = '';
+    await uploadFiles(files);
+  };
+  const onDropMedia = async (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropActive(false);
+    await uploadFiles([...(event.dataTransfer.files ?? [])]);
   };
   const updateBlock = (index: number, patch: Partial<ContentBlock>) => setDraft((value) => value ? { ...value, blocks: value.blocks.map((block, item) => item === index ? { ...block, ...patch } as ContentBlock : block) } : value);
   const changeLayout = (layout: Scene['layout']) => setDraft((value) => {
@@ -989,6 +1023,7 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
     const kind = mediaKind(asset);
     return isVideoLayout ? kind === 'video' : kind === 'image';
   });
+  const movableMedia = media.filter((asset) => asset.sceneId === scene.id);
   const unselectedSceneMedia = sceneMedia.filter((asset) => !selectedMediaIds.includes(asset.id));
   const canReorderPhotos = !isVideoLayout && selectedImageBlocks.length > 1;
   const deleteMedia = async () => {
@@ -1040,19 +1075,73 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
         {allowsVideos && <Button data-qa="upload-video" size="small" component="label" startIcon={<VideocamRoundedIcon />} disabled={isUploading}>{isUploading ? 'Caricamento…' : 'Carica video'}<input hidden type="file" accept="video/mp4,video/webm,video/quicktime" onChange={upload} /></Button>}
         {draft.layout === 'photo-collage' && selectedMediaIds.length > 1 && <Button data-qa="arrange-collage" size="small" onClick={() => setDraft((value) => value ? { ...value, blocks: arrangeCollageByOrientation(value.blocks, media) } : value)}>Disponi per orientamento</Button>}
       </Stack>
-      {sceneMedia.length > 0 && (allowsImages || allowsVideos) && <Stack data-qa="media-library" spacing={.75}>
-        <Box>
-          <Typography fontWeight={700}>{isVideoLayout ? 'Video di questa scena' : 'Foto di questa scena'}</Typography>
-          <Typography variant="caption" color="text.secondary">
-            {draft.layout === 'photo-collage'
-              ? `Seleziona da 1 a ${collageImageSlots} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${collageImageSlots}). Trascina le selezionate per riordinarle; puoi aggiungere anche un testo.`
-              : isVideoLayout
-                ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena; puoi aggiungere anche un testo.'
-                : canReorderPhotos
-                  ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
-                  : 'Le foto caricate qui restano disponibili solo in questa scena.'}
+      {(allowsImages || allowsVideos) && (
+        <Box
+          data-qa="media-dropzone"
+          component="label"
+          onDragEnter={(event) => { event.preventDefault(); event.stopPropagation(); if (!isUploading) setDropActive(true); }}
+          onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); if (!isUploading) setDropActive(true); }}
+          onDragLeave={(event) => { event.preventDefault(); event.stopPropagation(); setDropActive(false); }}
+          onDrop={(event) => { void onDropMedia(event); }}
+          sx={{
+            display: 'grid',
+            placeItems: 'center',
+            gap: .75,
+            px: 2,
+            py: 2.5,
+            borderRadius: 2,
+            border: '1.5px dashed',
+            borderColor: dropActive ? 'primary.main' : 'divider',
+            bgcolor: dropActive ? 'rgba(169,107,120,.1)' : 'rgba(169,107,120,.04)',
+            color: 'text.secondary',
+            textAlign: 'center',
+            cursor: isUploading ? 'progress' : 'pointer',
+            transition: 'border-color .15s ease, background .15s ease'
+          }}
+        >
+          <input
+            hidden
+            type="file"
+            multiple={allowsImages}
+            accept={allowsVideos ? 'video/mp4,video/webm,video/quicktime' : 'image/jpeg,image/png,image/webp,image/heic,image/heif'}
+            disabled={isUploading}
+            onChange={upload}
+          />
+          {allowsVideos
+            ? <VideocamRoundedIcon color={dropActive ? 'primary' : 'inherit'} />
+            : <CloudUploadRoundedIcon color={dropActive ? 'primary' : 'inherit'} />}
+          <Typography fontWeight={700} color={dropActive ? 'primary.main' : 'text.primary'}>
+            {isUploading
+              ? 'Caricamento…'
+              : dropActive
+                ? allowsVideos ? 'Rilascia il video' : 'Rilascia le foto'
+                : allowsVideos ? 'Trascina qui un video' : 'Trascina qui le foto'}
+          </Typography>
+          <Typography variant="caption">
+            {allowsVideos ? 'MP4, WebM o MOV · oppure clicca per scegliere' : 'JPG, PNG, WebP o HEIC · anche più file · oppure clicca'}
           </Typography>
         </Box>
+      )}
+      {sceneMedia.length > 0 && (allowsImages || allowsVideos) && <Stack data-qa="media-library" spacing={.75}>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+          <Box>
+            <Typography fontWeight={700}>{isVideoLayout ? 'Video di questa scena' : 'Foto di questa scena'}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {draft.layout === 'photo-collage'
+                ? `Seleziona da 1 a ${collageImageSlots} foto per il collage ${resolveCollageFormat(draft.collageFormat)} (${selectedMediaIds.length}/${collageImageSlots}). Trascina le selezionate per riordinarle; puoi aggiungere anche un testo.`
+                : isVideoLayout
+                  ? 'Carica un video (MP4/WebM/MOV) e selezionalo per questa scena; puoi aggiungere anche un testo.'
+                  : canReorderPhotos
+                    ? 'Le foto caricate qui restano disponibili solo in questa scena. Trascina le selezionate per cambiare l’ordine.'
+                    : 'Le foto caricate qui restano disponibili solo in questa scena.'}
+            </Typography>
+          </Box>
+          {movableMedia.length > 0 && (
+            <Button data-qa="move-media-open" size="small" startIcon={<DriveFileMoveRoundedIcon />} onClick={() => setMoveOpen(true)}>
+              Sposta…
+            </Button>
+          )}
+        </Stack>
         {canReorderPhotos ? (
           <DndContext sensors={photoSensors} collisionDetection={closestCenter} onDragEnd={reorderPhotos}>
             <SortableContext items={selectedImageBlocks.map((block) => block.id)} strategy={rectSortingStrategy}>
@@ -1120,6 +1209,22 @@ function SceneEditor({ deletedSceneId, scene, media, storyId, issues, onSaved, o
         <Button data-qa="confirm-delete-media" color="error" variant="contained" disabled={isDeletingMedia} onClick={deleteMedia}>Cancella {mediaLabel}</Button>
       </DialogActions>
     </Dialog>
+    <MoveMediaDialogs
+      open={moveOpen}
+      storyId={storyId}
+      sourceMedia={movableMedia}
+      chapters={chapters}
+      scenes={scenes}
+      sourceSceneId={scene.id}
+      defaultChapterId={scene.chapterId}
+      onClose={() => setMoveOpen(false)}
+      onMoved={(result) => {
+        const movedSet = new Set(result.mediaIds);
+        setDraft((value) => value ? { ...value, blocks: value.blocks.filter((block) => !(block.type === 'image' || block.type === 'video') || !movedSet.has(block.mediaId)) } : value);
+        onMediaMoved(result);
+      }}
+      onError={onError}
+    />
   </Paper>;
 }
 

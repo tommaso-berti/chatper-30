@@ -144,6 +144,10 @@ export const updateSceneSchema = z.object({
   isHidden: z.boolean().optional()
 });
 export const reorderSchema = z.object({ ids: z.array(z.string()).min(1) });
+export const moveMediaSchema = z.object({
+  mediaIds: z.array(z.string()).min(1),
+  targetSceneId: z.string()
+});
 
 export const publishIssueSchema = z.object({ sceneId: z.string().optional(), code: z.string(), message: z.string() });
 export type PublishIssue = z.infer<typeof publishIssueSchema>;
