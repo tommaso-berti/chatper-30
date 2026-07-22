@@ -7,5 +7,5 @@
 - La V1 include foto, testi, video fullscreen e due video affiancati; l’audio resta un’espansione futura.
 - Il tema editor usa palette chiara con accento rosa antico; il player pubblico mantiene ancora la scena visiva scura.
 - CI esegue lint, typecheck, contratti API e build; la verifica TV/Auth0 resta manuale.
-- Il deploy di produzione previsto è `capitolo30.tommasoberti.com`.
+- Il deploy di produzione previsto è `capitolo30.tommasoberti.com` (API su porta `4200`, systemd di sistema + sudoers NOPASSWD come Logra/one-place, media fuori dalle release).
 - Lo script `corepack pnpm --filter @capitolo30/api seed` crea la storia base `capitolo-30` e, se la bozza è vuota, inserisce capitoli e scene mock non distruttivi.
