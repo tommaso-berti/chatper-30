@@ -14,7 +14,9 @@ capitolo30.tommasoberti.com {
         reverse_proxy 127.0.0.1:4200
     }
 
-    root * /srv/webapps/capitolo30.tommasoberti.com/frontend/current
-    try_files {path} /index.html
-    file_server
+    handle {
+        root * /srv/webapps/capitolo30.tommasoberti.com/frontend/current
+        try_files {path} /index.html
+        file_server
+    }
 }

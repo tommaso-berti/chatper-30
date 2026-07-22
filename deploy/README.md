@@ -47,6 +47,16 @@ Variabili:
 
 Environment `production` con approval. Primo deploy con `run_seed=true`, poi PIN definitivo nell’editor. Con migrazione dati: `run_seed=false`.
 
+## Migrazione dati da locale
+
+Per portare bozza/pubblicazioni e media da un ambiente locale già popolato (senza seed):
+
+1. `mongodump` selettivo di `stories`, `sections`, `chapters`, `scenes`, `media_assets`, `story_publications` (escludi `sessions` e `users`).
+2. `mongorestore` su Atlas (`MONGODB_DB_NAME` di produzione) con remap namespace e `--drop`.
+3. Riscrivi i path assoluti in `media_assets` (`originalPath` + `variants.*`) dal `MEDIA_ROOT` locale a `/srv/webapps/capitolo30.tommasoberti.com/storage/media`.
+4. `rsync` di `local-storage/chapter30/storage/media/` verso la stessa cartella sulla VPS.
+5. Non eseguire seed dopo la migrazione: il PIN resta quello hashato nella storia migrata (`VIEWER_PIN` nel `.env` non è un fallback a runtime).
+
 ## Backup
 
 Pianifica `deploy/scripts/backup.sh` ogni notte. Conserva almeno una copia cifrata fuori dalla VPS.
