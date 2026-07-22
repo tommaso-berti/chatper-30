@@ -313,8 +313,9 @@ function CollageCell({
     data-collage-active={active ? 'true' : undefined}
     aria-label={image.alt || 'Ingrandisci foto'}
     tabIndex={fineHover ? -1 : 0}
-    onClick={() => {
+    onClick={(event) => {
       if (fineHover && !dense) return;
+      (event.currentTarget as HTMLButtonElement).blur();
       onOpen();
     }}
     sx={{
@@ -403,16 +404,22 @@ function CollageScene({
   onNavigatePage?: (delta: number) => void;
 }) {
   const format = resolveCollageFormat(scene.collageFormat);
-  const { columns, rows } = collageGrid(format);
+  const authored = collageGrid(format);
+  const playerVariant = usePlayerImageVariant();
+  // Landscape formats (3×2, 4×2) waste phone height — flip to portrait grid under ~768px.
+  const narrow = playerVariant === 'medium';
+  const columns = narrow && authored.columns > authored.rows ? authored.rows : authored.columns;
+  const rows = narrow && authored.columns > authored.rows ? authored.columns : authored.rows;
   const slotCount = collageSlotCount(format);
   const dense = slotCount > 9;
   const images = useMemo(() => imageBlocks(scene.blocks).slice(0, slotCount), [scene.blocks, slotCount]);
   const texts = useMemo(() => textBlocks(scene.blocks), [scene.blocks]);
-  const playerVariant = usePlayerImageVariant();
   const gridVariant = collageGridVariant(slotCount, playerVariant);
   const reducedMotion = useReducedMotion();
   const fineHover = useFineHover();
   const [cursorIndex, setCursorIndex] = useState(0);
+  // Remote/TV cursor highlight only after keyboard nav — never sticky on touch taps.
+  const [remoteCursorVisible, setRemoteCursorVisible] = useState(false);
   const [lightboxId, setLightboxId] = useState<string>();
   const cursorRef = useRef(0);
   const lightboxIdRef = useRef<string | undefined>(undefined);
@@ -426,16 +433,18 @@ function CollageScene({
   lightboxIdRef.current = lightboxId;
 
   const closeLightbox = useCallback(() => setLightboxId(undefined), []);
-  const openLightboxAt = useCallback((index: number) => {
+  const openLightboxAt = useCallback((index: number, fromRemote = false) => {
     const image = images[index];
     if (!image) return;
     setCursorIndex(index);
+    if (!fromRemote) setRemoteCursorVisible(false);
     setLightboxId(image.id);
   }, [images]);
 
   useEffect(() => {
     setLightboxId(undefined);
     setCursorIndex(0);
+    setRemoteCursorVisible(false);
   }, [scene.id]);
   useEffect(() => { onLightboxChange?.(Boolean(lightboxId)); return () => onLightboxChange?.(false); }, [lightboxId, onLightboxChange]);
   useEffect(() => {
@@ -475,29 +484,34 @@ function CollageScene({
       const cursor = cursorRef.current;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        openLightboxAt(cursor);
+        setRemoteCursorVisible(true);
+        openLightboxAt(cursor, true);
         return;
       }
 
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
+        setRemoteCursorVisible(true);
         if (cursor > 0) setCursorIndex(cursor - 1);
         else onNavigatePage?.(-1);
         return;
       }
       if (event.key === 'ArrowRight') {
         event.preventDefault();
+        setRemoteCursorVisible(true);
         if (cursor < images.length - 1) setCursorIndex(cursor + 1);
         else onNavigatePage?.(1);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
+        setRemoteCursorVisible(true);
         if (cursor >= columns) setCursorIndex(cursor - columns);
         return;
       }
       if (event.key === 'ArrowDown') {
         event.preventDefault();
+        setRemoteCursorVisible(true);
         if (cursor + columns < images.length) setCursorIndex(cursor + columns);
       }
     };
@@ -529,6 +543,8 @@ function CollageScene({
       <Box
         data-qa="book-collage-grid"
         data-collage-format={format}
+        data-collage-columns={columns}
+        data-collage-rows={rows}
         sx={{
           width: {
             xs: rows >= columns
@@ -560,7 +576,7 @@ function CollageScene({
             fineHover={fineHover}
             reducedMotion={reducedMotion}
             dense={dense}
-            active={!fineHover && !lightboxId && index === cursorIndex}
+            active={!fineHover && remoteCursorVisible && !lightboxId && index === cursorIndex}
             onOpen={() => openLightboxAt(index)}
           />
         ))}
